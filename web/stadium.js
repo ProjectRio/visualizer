@@ -252,7 +252,7 @@ function buildClouds(clouds) {
 // the kinds of ground a field plan covers (tools/trace_fields.py PLAN_TYPES)
 const PLAN_KEYS = new Set(['grass', 'dirt', 'rough']);
 
-export function buildStadium(json, theme, { shadows = false, paint: wantPaint = false, broadcast = false, classic = false } = {}) {
+export function buildStadium(json, theme, { explore = false, shadows = false, paint: wantPaint = false, broadcast = false, classic = false } = {}) {
   const group = new THREE.Group();
   const glow = [];
   const pulsing = [];
@@ -314,7 +314,7 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
     group.add(plan.group);
     if (park === 'island') {
       if (json.Plan.authored) moundColor = new THREE.Color(theme.infield.mound).multiply(planTint);
-      group.add(buildIsland({ night: !!theme.stars, shadows, glow }));
+      group.add(buildIsland({ explore, night: !!theme.stars, shadows, glow }));
     }
     const letters = fieldLettering(park);
     if (letters) group.add(letters);
@@ -445,8 +445,16 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
     pulsing.push(horizonMat);
     glow.push(horizon);
   }
-  for (const ridge of backdrop.ridges || []) group.add(buildRidge(ridge, glow, pulsing));
-  if (backdrop.clouds && park !== 'island') group.add(buildClouds(backdrop.clouds));
+  for (const ridge of backdrop.ridges || []) {
+    const hills = buildRidge(ridge, glow, pulsing);
+    hills.name = 'ridge';
+    group.add(hills);
+  }
+  if (backdrop.clouds && park !== 'island') {
+    const clouds = buildClouds(backdrop.clouds);
+    clouds.name = 'clouds';
+    group.add(clouds);
+  }
 
   for (const [key, pos] of Object.entries(emissivePositions)) {
     const hex = theme.emissive[key];

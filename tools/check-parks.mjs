@@ -7,6 +7,10 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 870 }, deviceScaleFactor: 2 });
   const errors = [];
+  let miniatureRequests = 0;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/parks/miniatures.json')) miniatureRequests++;
+  });
   page.on('pageerror', console.error);
   page.on('response', (r) => {
     if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(r.url());
@@ -37,10 +41,44 @@ try {
   }
   await page.selectOption('#park', 'Mario Stadium');
   await page.waitForSelector('body[data-ready="Mario Stadium/studio"]');
-  for (const shot of ['Coast', 'Infield', 'Plate']) {
+  assert.equal(miniatureRequests, 0, 'Field view should not request the miniature models');
+  for (const shot of ['Coast', 'Region', 'Infield', 'Plate']) {
     await page.selectOption('#shot', shot);
     if (out) await page.locator('canvas').screenshot({ path: out + '/Mario-' + shot + '.png', scale: 'css' });
   }
+  // The full parks should leave the draw list when the map takes over.
+  // Visit each destination in turn, including the return to Mario.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let overview;
+  for (const name of [...names.filter((n) => n !== 'Mario Stadium'), 'Mario Stadium']) {
+    await page.click('#world');
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll('#places button').length === 7 &&
+        [...document.querySelectorAll('#places button')].every((b) => b.offsetWidth > 0),
+    );
+    // Changing the active park must not rotate or shift the overview.
+    const centers = await page
+      .locator('#places button')
+      .evaluateAll((buttons) =>
+        buttons.map((b) => [b.style.left, b.style.top].map((s) => Math.round(parseFloat(s) * 100))),
+      );
+    if (overview) assert.deepEqual(centers, overview);
+    overview = centers;
+    const stats = await page.locator('#stats').textContent();
+    assert.ok(parseInt(stats, 10) <= 12, stats);
+    if (out && name === names[0])
+      await page.locator('#viewport').screenshot({ path: out + '/World.png', scale: 'css' });
+    await page.locator('#places').getByRole('button', { name, exact: true }).click();
+    await page.waitForSelector('body[data-ready="' + name + '/studio"]');
+    await page.waitForFunction(
+      () => document.querySelector('#shot').value === 'Draft' && document.querySelector('#places').hidden,
+    );
+    assert.deepEqual(errors, []);
+    console.log('World to', name, stats);
+  }
+  assert.equal(miniatureRequests, 1, 'The renderer should reuse one set of miniatures');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.check('#night');
   await page.waitForSelector('body[data-ready]');
   await page.check('#motion');

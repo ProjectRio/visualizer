@@ -8,6 +8,20 @@ From this checkout, run `npm ci` once for local Three.js and Playwright, then `p
 
 The normal view uses the park's SVG, Three.js geometry and procedural shading. Classic palette shows the earlier collision colors and mowing shader with the current props. Raster reference loads the larger paint payload only on request. Collision shows the physics mesh. Night uses Mario Stadium's night theme. Each of these options is for development.
 
+## Studio world prototype
+
+Use Materials in Stadium Studio and scroll out, choose Coast or Region, or click World map. The link `/studio.html#world` opens the overview. Select a marker to fly to that field. Scrolling or dragging during travel interrupts it. The Motion checkbox animates the water. Camera travel also works with motion off and respects the browser's reduced-motion setting.
+
+The layout in `web/archipelago.js` follows the Challenge Mode object table at an illustrative scale of 46 metres per map unit. Yoshi Park and Toy Field sit on the centers of their platforms instead of the off-center prop pivots. The hand-drawn `web/parks/archipelago.svg` follows the central bay, jungle river, beaches and bridge crossings. The original scene cuts off at the edges, so the outer coasts are illustrative. `web/relief.js` uses the shoreline to shape a height mesh with level shelves under each playing field. `web/landmarks.js` places the structures in field coordinates, including the two raised decks at Toy Field. Mario faces east. The map rotates around the field so that the same beach stays under the stands all the way to the overview. Nothing changes the replay coordinates.
+
+Run `node tools/build-miniatures.mjs` against the Studio server after changing park models or SVG field plans. Set `RENDER_BASE` if necessary. The generator uses the daytime version of `buildPark` for each stadium, removes the sky and surrounding terrain, snaps geometry, drops small faces and bakes simple vertex lighting. It writes `web/parks/miniatures.json` with horizontal positions in quarter-metres, heights in centimetres and packed sRGB colors. The extra vertical precision separates the SVG layers and the rims and faces of Toy Field’s buttons when the triangles are batched. No original game files are needed. Check the result with `node tools/check-parks.mjs`.
+
+The beach texture is active in Mario's field view. The miniatures load once per renderer when zooming out. Mario Stadium and Toy Field switch to miniatures at a camera distance of 1,350 metres. The other five switch at 770 metres when their local horizons disappear. At full zoom, the symbols are 15% wider and 40% taller for legibility. The camera returns to a north-up view at altitude.
+
+Run `node tools/check-zoom.mjs` against the same server to check the field and miniature transitions. It compares the projected playing surface at two depth precisions during a round trip for every park. A disappearing inlay, target or button changes a patch of pixels. The test allows minor antialiasing differences at edges.
+
+This experiment is isolated to Studio. The marker shapes and transitions can be reviewed there without changing still exports or either playback client. Mario has a custom approach over the beach. The other parks still transition from their existing surroundings.
+
 ## Data ownership
 
 - pyrio 1.1 supplies gameplay, base and mound coordinates and hazard parameters. Use its public geometry API for shared placement and rules.

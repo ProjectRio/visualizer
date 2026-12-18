@@ -76,6 +76,68 @@
       input {
         accent-color: #60efc2;
       }
+      #world {
+        background: #80efd0;
+        color: #092d32;
+        font-weight: 650;
+        border: 0;
+        cursor: pointer;
+      }
+      #places {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2;
+      }
+      #places button {
+        pointer-events: auto;
+        position: absolute;
+        transform: translate(-50%, -100%);
+        background: #102c40ed;
+        font: 600 clamp(11px, 1.1vw, 14px) system-ui;
+        padding: 6px 11px;
+        color: #fff;
+        border: 1px solid #ffffff8a;
+        border-radius: 20px;
+        box-shadow: 0 3px 9px #05223436;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      #places button::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 100%;
+        margin-left: -5px;
+        border: 5px solid transparent;
+        border-top-color: #102c40ed;
+      }
+      #places button:hover,
+      #places button[aria-current='true'] {
+        color: #0b3642;
+        background: #f7ffe7;
+      }
+      #places button:hover::after,
+      #places button[aria-current='true']::after {
+        border-top-color: #f7ffe7;
+      }
+      #viewport {
+        overflow: hidden;
+      }
+      @media (max-width: 650px) {
+        header,
+        footer {
+          padding: 8px;
+          gap: 5px;
+        }
+        #places button {
+          padding: 4px 6px;
+          font-size: 10px;
+          white-space: normal;
+          max-width: 60px;
+          line-height: 1.1;
+        }
+      }
     </style>
   </head>
   <body>
@@ -91,16 +153,22 @@
       <select id="shot" aria-label="Camera">
         <option>Draft</option>
         <option>Coast</option>
+        <option>Region</option>
+        <option>World</option>
         <option>Infield</option>
         <option>Plate</option>
         <option>Outfield</option>
         <option>Overhead</option>
       </select>
+      <button id="world">World map</button>
       <label><input id="night" type="checkbox" />Night</label>
       <label><input id="motion" type="checkbox" />Motion</label>
       <label><input id="budget" type="checkbox" checked />Broadcast</label>
     </header>
-    <div id="viewport"><div id="labels"></div></div>
+    <div id="viewport">
+      <div id="labels"></div>
+      <div id="places" hidden></div>
+    </div>
     <footer>
       <a href="/">Hit visualizer</a> Drag to orbit · Scroll to zoom
       <label>Exposure <input id="light" type="range" min=".6" max="1.6" step=".05" value="1" /></label>

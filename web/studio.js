@@ -1,3 +1,5 @@
+import { buildArchipelago, destinations, detailLimit, WORLD_DISTANCE } from './archipelago.js';
+import { MathUtils } from 'three';
 import { HitRenderer } from './renderer.js';
 import { RENDER_CAMERA } from './stadium.js';
 import { hasNight, getTheme } from './themes.js';
@@ -6,6 +8,8 @@ const $ = (id) => document.getElementById(id);
 const cameras = {
   Draft: RENDER_CAMERA,
   Coast: { position: [140, 168, -260], target: [0, 6, 32], fov: 52 },
+  Region: { position: [0, 795, -445], target: [0, 0, 42], fov: 44 },
+  World: { position: [0, 0, 42 - WORLD_DISTANCE], target: [0, 0, 42], fov: 44 },
   Infield: { position: [0, 65, 19.99], target: [0, 0, 20], fov: 50 },
   Plate: { position: [0, 4, -9], target: [0, 7, 60], fov: 65 },
   Outfield: { position: [-34, 12, 65], target: [0, 4, 20], fov: 62 },
@@ -14,13 +18,151 @@ const cameras = {
 let hr,
   seq = 0,
   frame;
+let map, loadingMap, loadingModels, flight, pendingPark;
+const places = new Map();
+function distance() {
+  return hr.camera.position.distanceTo(hr.controls.target);
+}
+function travel(out, park) {
+  if (!hr) return;
+  pendingPark = park;
+  const end = out ? WORLD_DISTANCE : Math.hypot(80, 142);
+  const start = distance();
+  if (!out && start >= 1150) {
+    const a = Math.atan2(80, 142);
+    hr.controls.target.set(0, 0, 42);
+    hr.camera.fov = 44;
+    hr.camera.position.set(0, Math.sin(a) * start, 42 - Math.cos(a) * start);
+    hr.camera.updateProjectionMatrix();
+    hr.controls.update();
+  }
+  flight = {
+    start,
+    end,
+    begin: performance.now(),
+    ms: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.abs(Math.log(end / start)) * 430,
+  };
+  requestDraw();
+}
+function advance(now) {
+  if (!flight) return;
+  const { start, end, begin, ms } = flight;
+  const t = ms ? Math.max(0, Math.min(1, (now - begin) / ms)) : 1;
+  const d = start * Math.pow(end / start, t * t * (3 - 2 * t));
+  hr.camera.position.sub(hr.controls.target).setLength(d).add(hr.controls.target);
+  if (t < 1) {
+    requestDraw();
+    return;
+  }
+  flight = null;
+  if (pendingPark) {
+    const name = pendingPark;
+    pendingPark = null;
+    $('park').value = name;
+    $('shot').value = 'World';
+    refresh(true);
+  } else if (end === WORLD_DISTANCE) {
+    $('shot').value = 'World';
+  } else {
+    $('shot').value = 'Draft';
+    aim(cameras.Draft);
+  }
+}
+function stop() {
+  flight = null;
+  pendingPark = null;
+}
+function visit(name) {
+  if (flight) return;
+  if (name === hr.currentStadiumName) travel(false);
+  else travel(true, name);
+}
+function placeButtons(active) {
+  for (const [name, button] of places) {
+    const p = map.project(name, true);
+    button.hidden = Math.abs(p.x) > 0.97 || p.y < -0.99 || p.y > 0.9;
+    button.style.left = (p.x + 1) * 50 + '%';
+    button.style.top = (1 - p.y) * 50 + '%';
+    button.setAttribute('aria-current', name === active);
+  }
+}
+function explore(time) {
+  const d = distance();
+  // Keep the centimetre-thick SVG inlays and Toy Field buttons separated
+  // in the depth buffer. Both the field and map camera use this frustum.
+  const near = Math.max(0.5, d * (0.035 + 0.145 * MathUtils.smoothstep(d, 160, 640)));
+  if (hr.camera.near !== near) {
+    hr.camera.near = near;
+    hr.camera.updateProjectionMatrix();
+  }
+  const active = hr.currentStadiumName;
+  // The atlas takes over the framing at altitude. Avoid changing the unseen
+  // field angle while panning or clicking a destination there.
+  hr.controls.enableRotate = hr.controls.enablePan = !hr.explore || d < 1150;
+  const enabled = hr.explore && destinations[active];
+  const mario = active === 'Mario Stadium';
+  const wide = enabled && (mario || d > 175);
+  $('world').disabled = !enabled;
+  const label = d > 1450 ? 'Back to field' : 'World map';
+  if ($('world').textContent !== label) $('world').textContent = label;
+  $('places').hidden = !wide || !map?.ready || d < 1700 || !!flight;
+  if (map) map.group.visible = false;
+  hr.world.visible = true;
+  const theme = getTheme(active, hr.night);
+  if (hr.scene.fog) hr.scene.fog.density = theme.fogDensity;
+  if (!enabled) return hr.camera;
+  if (wide && !map && !loadingMap) {
+    const owner = hr;
+    loadingMap = buildArchipelago()
+      .then((result) => {
+        if (owner !== hr) {
+          result.dispose();
+          return;
+        }
+        map = result;
+        hr.scene.add(map.group);
+        requestDraw();
+      })
+      .catch((error) => {
+        console.error(error);
+        $('stats').value = 'Map unavailable';
+      });
+  }
+  const show = wide && map;
+  if (show && d > 175 && !loadingModels)
+    loadingModels = map.loadModels().then(requestDraw).catch(console.error);
+  for (const part of hr._stadiumBuild.group.children) {
+    if (part.name === 'horizon') {
+      // Keep the cached shadow receiver under the stands when the
+      // continuous world beach replaces the original horizon material.
+      if (mario) {
+        part.material.visible = !show;
+        part.position.y = show ? -0.6 : -3;
+      } else part.visible = !show || d < (active === 'Toy Field' ? 342 : 770);
+    }
+    if (part.name === 'ridge' || part.name === 'clouds') part.visible = !show || d < 560;
+  }
+  if (!show) return hr.camera;
+  hr.scene.fog.density = theme.fogDensity * Math.min(1, 190 / d);
+  hr.world.visible = d < detailLimit(active) || !map.ready;
+  const camera = map.update({
+    source: hr.camera,
+    focus: hr.controls.target,
+    name: active,
+    distance: d,
+    night: hr.night && mario,
+    time,
+  });
+  map.group.updateMatrixWorld();
+  if (!$('places').hidden) placeButtons(active);
+  return camera;
+}
 function pose() {
   return { position: hr.camera.position.toArray(), target: hr.controls.target.toArray(), fov: hr.camera.fov };
 }
 function aim(view) {
   hr.camera.position.set(...view.position);
   hr.camera.fov = view.fov;
-  hr.camera.near = 0.5;
   hr.camera.updateProjectionMatrix();
   hr.controls.target.set(...view.target);
   hr.controls.update();
@@ -32,19 +174,21 @@ function requestDraw() {
 function draw(now) {
   frame = null;
   if (document.hidden || !hr) return;
+  advance(now);
   const moving = $('motion').checked;
   if (moving) requestDraw();
-  if (moving && hr.broadcast && now - hr._lastFrame < 32) return;
+  if ((moving || flight) && hr.broadcast && now - hr._lastFrame < 32) return;
   const t = moving ? now : 0;
-  hr._hazards?.update(t);
+  const camera = explore(t);
+  if (hr.world.visible) hr._hazards?.update(t);
   hr.renderer.toneMappingExposure =
     Number($('light').value) * (getTheme($('park').value, $('night').checked).exposure ?? 1);
-  hr._renderFrame(t, moving);
+  hr._renderFrame(t, moving && hr.world.visible, camera);
   hr._lastFrame = now;
   const { calls, triangles } = hr.renderer.info.render;
   $('stats').value = calls + ' draws · ' + triangles.toLocaleString() + ' triangles';
 }
-async function load() {
+async function load(arrive) {
   const id = ++seq,
     name = $('park').value,
     look = $('look').value;
@@ -56,8 +200,16 @@ async function load() {
   if (!response.ok) throw Error('Stadium unavailable');
   const data = await response.json();
   if (id !== seq) return;
-  const view = hr ? pose() : cameras.Draft;
+  const preserve = hr && (look === 'studio' || distance() < 900);
+  const view = arrive ? cameras.World : preserve ? pose() : cameras.Draft;
+  for (const option of $('shot').options)
+    if (['World', 'Region'].includes(option.value)) option.disabled = look !== 'studio';
+  if (look !== 'studio' && ['World', 'Region'].includes($('shot').value)) $('shot').value = 'Draft';
   if (!hr || hr.broadcast !== $('budget').checked) {
+    map?.dispose();
+    map = null;
+    loadingMap = null;
+    loadingModels = null;
     hr?.dispose();
     hr = new HitRenderer({
       viewport: $('viewport'),
@@ -65,6 +217,11 @@ async function load() {
       autoRender: false,
       broadcast: $('budget').checked,
     });
+    hr.controls.minDistance = 2;
+    hr.controls.maxPolarAngle = Math.PI / 2 - 0.035;
+    hr.controls.maxDistance = WORLD_DISTANCE;
+    hr.controls.zoomSpeed = 1.65;
+    hr.controls.addEventListener('start', stop);
     hr.controls.enableDamping = false;
     hr.controls.addEventListener('change', requestDraw);
   }
@@ -72,6 +229,7 @@ async function load() {
   hr.classic = look === 'classic';
   hr.paint = look === 'paint';
   hr.night = $('night').checked;
+  hr.explore = look === 'studio';
   hr.setStadium(name, data);
   aim(view);
   await hr._stadiumBuild?.ready;
@@ -79,22 +237,75 @@ async function load() {
   if (frame) cancelAnimationFrame(frame);
   draw(performance.now());
   document.body.dataset.ready = name + '/' + look;
+  if (arrive) travel(false);
+  else if (id === 1 && location.hash === '#world') travel(true);
 }
-function refresh() {
+function refresh(arrive = false) {
+  stop();
   delete document.body.dataset.ready;
-  load().catch((error) => {
+  load(arrive === true).catch((error) => {
     $('stats').value = error.message;
     console.error(error);
   });
 }
 const { stadiums, default: initial } = await (await fetch('/api/stadiums')).json();
-for (const name of stadiums) $('park').add(new Option(name, name));
+for (const name of stadiums) {
+  $('park').add(new Option(name, name));
+  const button = document.createElement('button');
+  button.textContent = name;
+  button.onclick = () => visit(name);
+  $('places').append(button);
+  places.set(name, button);
+}
+$('world').onclick = () => {
+  stop();
+  travel(distance() <= 1450);
+};
+// Keep trackpad zoom continuous when a label comes under the pointer.
+$('places').addEventListener(
+  'wheel',
+  (event) => {
+    event.preventDefault();
+    hr.renderer.domElement.dispatchEvent(new WheelEvent('wheel', event));
+  },
+  { passive: false },
+);
+let pressed;
+$('viewport').addEventListener('pointerdown', (e) => {
+  pressed = [e.clientX, e.clientY];
+});
+$('viewport').addEventListener('click', (e) => {
+  if (
+    !pressed ||
+    $('places').hidden ||
+    e.target.tagName !== 'CANVAS' ||
+    Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 5
+  )
+    return;
+  const rect = $('viewport').getBoundingClientRect();
+  for (const [name, button] of places) {
+    const p = map.project(name);
+    const dx = e.clientX - rect.x - ((p.x + 1) * rect.width) / 2;
+    const dy = e.clientY - rect.y - ((1 - p.y) * rect.height) / 2;
+    if (Math.hypot(dx, dy) < Math.max(15, (rect.height * 165) / distance())) {
+      visit(name);
+      break;
+    }
+  }
+});
 $('park').value = initial;
 for (const id of ['park', 'look', 'night', 'budget']) $(id).onchange = refresh;
-$('shot').onchange = () => aim(cameras[$('shot').value]);
+$('shot').onchange = () => {
+  stop();
+  if ($('shot').value === 'World') travel(true);
+  else aim(cameras[$('shot').value]);
+};
 $('light').oninput = $('motion').onchange = requestDraw;
 $('save').onclick = () => (localStorage.rioStudioCamera = JSON.stringify(pose()));
-$('recall').onclick = () => aim(JSON.parse(localStorage.rioStudioCamera || 'null') || cameras.Draft);
+$('recall').onclick = () => {
+  stop();
+  aim(JSON.parse(localStorage.rioStudioCamera || 'null') || cameras.Draft);
+};
 document.addEventListener('visibilitychange', requestDraw);
 new ResizeObserver(() => {
   hr?.resize();

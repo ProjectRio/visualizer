@@ -613,7 +613,7 @@ export class HitRenderer {
     if (this.viewMode === 'stream') {
       const built = buildPark(this.stadiumJsonCache, theme, {
         shadows: this.shadows, paint: this.paint, classic: this.classic,
-        broadcast: this.broadcast, glowTexture: this.glowTexture, profile: this._wallProfile,
+        explore: this.explore, broadcast: this.broadcast, glowTexture: this.glowTexture, profile: this._wallProfile,
       });
       this.stadiumGroup.add(built.group);
       this._stadiumBuild = built;
@@ -1466,14 +1466,14 @@ export class HitRenderer {
     }
   }
 
-  _renderFrame(now, pulsing) {
+  _renderFrame(now, pulsing, camera = this.camera) {
     this._lastFrame = now;
     this._stadiumBuild?.update(now);
     // hazard pulse in stream view (only when there are emissive materials)
     if (pulsing) pulseGlow(this.pulsingMaterials, now);
     const t0 = this.perf ? performance.now() : 0;
-    this.renderer.render(this.scene, this.camera);
-    this.labelRenderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, camera);
+    this.labelRenderer.render(this.scene, camera);
     if (this.perf) {
       const dt = performance.now() - t0;
       if (dt > 12) console.warn(`[RioVisualizer] long render frame: ${dt.toFixed(1)}ms`);

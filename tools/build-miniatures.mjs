@@ -1,0 +1,113 @@
+// Run against the Studio server after changing park geometry or SVGs.
+// The generated asset contains indexed, vertex-colored triangles in field
+// metres. No image capture, game archive or extra runtime library is needed.
+import { chromium } from 'playwright-core';
+import { writeFile } from 'node:fs/promises';
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+  const page = await browser.newPage();
+  await page.goto((process.env.RENDER_BASE || 'http://127.0.0.1:5261') + '/studio.html');
+  await page.waitForSelector('body[data-ready]');
+  const parks = await page.evaluate(async () => {
+    const T = await import('three');
+    const { buildPark } = await import('./park.js');
+    const { getTheme } = await import('./themes.js');
+    const { stadiums } = await (await fetch('/api/stadiums')).json();
+    const result = {};
+    const light = new T.Vector3(0.4, 0.88, -0.3).normalize();
+    for (const name of stadiums) {
+      const json = await (await fetch('/api/stadium/' + encodeURIComponent(name))).json();
+      const theme = getTheme(name, false);
+      const built = buildPark(json, theme, { broadcast: true, explore: true });
+      await built.ready;
+      const root = built.group;
+      root.updateMatrixWorld(true);
+      const vertices = [],
+        indices = [],
+        lookup = new Map();
+      const meshes = [];
+      root.traverseVisible((o) => {
+        if (!o.isMesh || !o.material.color || o.material.transparent || o.material.opacity < 0.9) return;
+        for (let a = o; a; a = a.parent) if (['horizon', 'ridge', 'clouds'].includes(a.name)) return;
+        meshes.push(o);
+      });
+      // Keep the vector inlays in their original order. At world scale
+      // one-metre position precision is finer than a pixel.
+      const points = [new T.Vector3(), new T.Vector3(), new T.Vector3()];
+      const side = new T.Vector3(),
+        normal = new T.Vector3(),
+        color = new T.Color();
+      const layers = new Map();
+      for (const o of meshes.sort((a, b) => a.renderOrder - b.renderOrder)) {
+        const geo = o.geometry,
+          attr = geo.attributes;
+        const plan = o.parent.name === 'field-plan';
+        // A single depth-writing draw replaces the ordered SVG passes.
+        // Keep successive colours apart and preserve the 6/8 cm button
+        // rims and faces on Toy Field. Its SVG consists of floor studs.
+        if (plan && !layers.has(o.renderOrder)) layers.set(o.renderOrder, layers.size);
+        const lift = plan && name !== 'Toy Field' ? 3 + 3 * layers.get(o.renderOrder) : 2;
+        const panel = name === 'Toy Field' && o !== built.base && !plan;
+        const matrix = new T.Matrix4();
+        // Avoid collapsing neighbouring wall faces onto the same plane.
+        const step = panel || o === built.base ? 0.25 : plan ? 1 : 1.5;
+        for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
+          if (o.isInstancedMesh) o.getMatrixAt(k, matrix);
+          matrix.premultiply(o.matrixWorld);
+          for (let i = 0; i < (geo.index?.count ?? attr.position.count); i += 3) {
+            const getIndex = (j) => (geo.index ? geo.index.getX(i + j) : i + j);
+            for (let j = 0; j < 3; j++) {
+              const p = points[j].fromBufferAttribute(attr.position, getIndex(j)).applyMatrix4(matrix);
+              p.x = step * Math.round(p.x / step);
+              p.z = step * Math.round(p.z / step);
+              p.y = plan ? lift / 100 : Math.round(p.y * 100) / 100;
+            }
+            if (
+              points.some((p) => Math.abs(p.x) > 130 || Math.abs(p.z - 42) > 140) ||
+              points.every((p) => p.y < -1)
+            )
+              continue;
+            normal.subVectors(points[1], points[0]).cross(side.subVectors(points[2], points[0]));
+            if (normal.lengthSq() < (plan || panel ? 1 : o === built.base ? 16 : 42)) continue;
+            normal.normalize();
+            if (normal.y < 0) normal.negate();
+            color.copy(o.material.color);
+            if (attr.color) color.multiply(new T.Color().fromBufferAttribute(attr.color, getIndex(0)));
+            if (o.instanceColor) color.multiply(new T.Color().fromArray(o.instanceColor.array, k * 3));
+            // Yoshi's surrounding meadow is a rectangular collision floor.
+            // Retain the actual field and let the island supply the meadow.
+            if (
+              name === 'Yoshi Park' &&
+              o === built.base &&
+              color.g > color.r &&
+              color.g > color.b &&
+              (attr.finish.getX(getIndex(0)) === 0 || points.some((p) => Math.hypot(p.x, p.z - 42) > 92))
+            )
+              continue;
+            color.multiplyScalar(0.63 + 0.53 * Math.max(0, normal.dot(light)));
+            const rgb = color.getHex();
+            for (const p of points) {
+              const entry = [p.x * 4, Math.round(p.y * 100), p.z * 4, rgb],
+                key = entry.join(',');
+              if (!lookup.has(key)) {
+                lookup.set(key, vertices.length / 4);
+                vertices.push(...entry);
+              }
+              indices.push(lookup.get(key));
+            }
+          }
+        }
+      }
+      result[name] = { vertices, indices };
+      built.dispose();
+    }
+    return result;
+  });
+  for (const [name, { vertices, indices }] of Object.entries(parks)) {
+    if (!indices.length || vertices.some((v) => !Number.isInteger(v))) throw Error(name);
+    console.log(name, vertices.length / 4, 'vertices', indices.length / 3, 'triangles');
+  }
+  await writeFile(new URL('../web/parks/miniatures.json', import.meta.url), JSON.stringify(parks) + '\n');
+} finally {
+  await browser.close();
+}

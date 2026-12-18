@@ -82,7 +82,7 @@ export const floodlights = [-1, 1].map((side) => ({
   glow: 0,
 }));
 
-export function buildIsland({ night, shadows, glow }) {
+export function buildIsland({ explore, night, shadows, glow }) {
   const group = new THREE.Group();
   group.name = 'island-stands';
   const positions = [],
@@ -216,6 +216,14 @@ export function buildIsland({ night, shadows, glow }) {
       const [x, z] = run[i - 1],
         [xx, zz] = run[i];
       const at = (t, y) => V(x + (xx - x) * t, y, z + (zz - z) * t);
+      if (explore) {
+        // Leave the canopy supports open. A single sloped underside
+        // follows the rake of the seats back to the sand.
+        const foot = (t) => at(t, -1).lerp(V(0, -1, 32), 0.15);
+        quad(foot(0), foot(1), at(1, 20.4), at(0, 20.4), '#92b6cf');
+        beam(at(0, 20.45), at(1, 20.45), 0.58, ivory);
+        continue;
+      }
       for (const [y0, y1, ink] of [
         [-3.1, 1.1, shade],
         [1.1, 7.8, '#6988a6'],
@@ -231,34 +239,35 @@ export function buildIsland({ night, shadows, glow }) {
       beam(at(0, 20.5), at(1, 20.5), 0.9, steel);
     }
   }
-  // A continuous terrace just below the playing surface. Ground the
-  // freestanding towers and close the gap behind the backstop.
-  const rim = [
-    [-96, 57],
-    [-92, 4],
-    [-77, -18],
-    [-34, -59],
-    [-15, -67],
-    [15, -67],
-    [34, -59],
-    [77, -18],
-    [92, 4],
-    [92, 70],
-    [39, 129],
-    [-51, 124],
-    [-73, 108],
-  ];
-  const terrace = ([x, z], y) => V(x, y, z);
-  for (let i = 0; i < rim.length; i++) {
-    const a = rim[i],
-      b = rim[(i + 1) % rim.length];
-    const top = terrace(a, -0.24),
-      next = terrace(b, -0.24);
-    quad(top, next, V(0, -0.24, 32), V(0, -0.24, 32), '#b9cecf');
-    quad(terrace(a, -3.2), terrace(b, -3.2), next, top, '#87a7b2');
-    beam(top, next, 0.42, '#fff7dc');
+  if (!explore) {
+    // A continuous terrace just below the playing surface. Ground the
+    // freestanding towers and close the gap behind the backstop.
+    const rim = [
+      [-96, 57],
+      [-92, 4],
+      [-77, -18],
+      [-34, -59],
+      [-15, -67],
+      [15, -67],
+      [34, -59],
+      [77, -18],
+      [92, 4],
+      [92, 70],
+      [39, 129],
+      [-51, 124],
+      [-73, 108],
+    ];
+    const terrace = ([x, z], y) => V(x, y, z);
+    for (let i = 0; i < rim.length; i++) {
+      const a = rim[i],
+        b = rim[(i + 1) % rim.length];
+      const top = terrace(a, -0.24),
+        next = terrace(b, -0.24);
+      quad(top, next, V(0, -0.24, 32), V(0, -0.24, 32), '#b9cecf');
+      quad(terrace(a, -3.2), terrace(b, -3.2), next, top, '#87a7b2');
+      beam(top, next, 0.42, '#fff7dc');
+    }
   }
-
   // Floodlight faces above the foul-side stands, in the same two banks
   // as the original stadium. Draw all lenses in one instanced mesh.
   const lamps = new THREE.InstancedMesh(
@@ -385,35 +394,36 @@ export function buildIsland({ night, shadows, glow }) {
       }
     }
   }
-  for (const [i, data] of [
-    [-148, 20, 30, 55, 22],
-    [-129, -42, 27, 39, 15],
-    [-139, 79, 30, 39, 31],
-    [-128, 114, 18, 22, 12],
-    [131, 78, 27, 51, 32],
-    [124, 123, 24, 33, 20],
-    [118, 150, 17, 20, 9],
-    [145, 23, 34, 41, 26],
-    [128, -36, 27, 42, 15],
-    [104, -69, 15, 23, 8],
-    [-91, -88, 16, 23, 8],
-    [-124, 39, 11, 16, 8],
-    [-134, -4, 18, 27, 12],
-    [-148, -15, 9, 14, 9],
-    [123, 47, 12, 18, 10],
-    [113, 106, 12, 21, 14],
-    [112, -63, 14, 16, 11],
-    [-115, -74, 15, 22, 10],
-    [-95, -104, 10, 12, 5],
-    [84, -91, 10, 13, 4],
-    [140, 49, 22, 18, 13],
-    [154, -19, 13, 19, 9],
-    [-124, 97, 10, 18, 9],
-    [139, 140, 12, 14, 5],
-    [-164, 75, 12, 21, 10],
-    [-119, 122, 12, 13, 6],
-  ].entries())
-    bluff(...data, i);
+  if (!explore)
+    for (const [i, data] of [
+      [-148, 20, 30, 55, 22],
+      [-129, -42, 27, 39, 15],
+      [-139, 79, 30, 39, 31],
+      [-128, 114, 18, 22, 12],
+      [131, 78, 27, 51, 32],
+      [124, 123, 24, 33, 20],
+      [118, 150, 17, 20, 9],
+      [145, 23, 34, 41, 26],
+      [128, -36, 27, 42, 15],
+      [104, -69, 15, 23, 8],
+      [-91, -88, 16, 23, 8],
+      [-124, 39, 11, 16, 8],
+      [-134, -4, 18, 27, 12],
+      [-148, -15, 9, 14, 9],
+      [123, 47, 12, 18, 10],
+      [113, 106, 12, 21, 14],
+      [112, -63, 14, 16, 11],
+      [-115, -74, 15, 22, 10],
+      [-95, -104, 10, 12, 5],
+      [84, -91, 10, 13, 4],
+      [140, 49, 22, 18, 13],
+      [154, -19, 13, 19, 9],
+      [-124, 97, 10, 18, 9],
+      [139, 140, 12, 14, 5],
+      [-164, 75, 12, 21, 10],
+      [-119, 122, 12, 13, 6],
+    ].entries())
+      bluff(...data, i);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
