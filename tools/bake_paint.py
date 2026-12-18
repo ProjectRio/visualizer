@@ -780,7 +780,7 @@ def bake(name, ref_dir, placements, vertex_colour=1.0, skip=(), preview=None):
 
     palette, index, regions = region_colours(tris, uv, atlas)
     out_colours = EXTRAS_DIR / f"{name}.colours.json"
-    out_colours.write_text(json.dumps({"palette": palette, "index": index}, separators=(",", ":")) + "\n")
+    out_colours.write_text(json.dumps({"palette": palette, "index": index, **({"hidden": hidden} if hidden else {})}, separators=(",", ":")) + "\n")
     print(f"  -> {out_image.relative_to(ROOT)} ({out_image.stat().st_size // 1024} KB), "
           f"{out_json.name} ({out_json.stat().st_size // 1024} KB), "
           f"{out_colours.name} ({regions} surfaces, {len(palette)} colours)")

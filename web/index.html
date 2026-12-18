@@ -41,8 +41,8 @@
   }
   details summary { cursor: pointer; font-size: 13px; color: var(--accent); user-select: none; }
   details pre { font-size: 11px; overflow: auto; max-height: 280px; }
-  #viewbar { display: flex; gap: 6px; align-items: center; }
-  #viewbar select { flex: 1; }
+  #viewbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #viewbar select { flex: 1 0 100%; }
   #viewbar .seg { width: auto; padding: 5px 12px; }
   #hint { font-size: 11px; opacity: 0.55; }
   #viewport { position: relative; flex: 1; min-width: 0; background: #0a0a12; }
@@ -77,7 +77,7 @@
       <button class="seg on" data-mode="stream" type="button">Stream</button>
       <button class="seg" data-mode="debug" type="button">Debug</button>
       <button class="seg" id="night" type="button" title="The park after dark (stream view, parks with a night look)">Night</button>
-      <button class="seg on" id="paint" type="button" title="On: the field and walls as the game draws them. Off: flat colours, with the field's shapes drawn clean.">Paint</button>
+      <a href="/studio.html" style="color:#8fd4fc">Studio</a>
     </div>
     <details class="section"><summary>Stat file (replay recorded events)</summary>
       <div id="statpanel"></div>

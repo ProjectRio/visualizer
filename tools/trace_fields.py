@@ -408,8 +408,10 @@ def trace(name, ref_dir=None, preview=None):
            + "\n".join(body) + "\n</svg>\n")
     out = IMAGE_DIR / f"{slug(name)}.svg"
     out.write_text(svg)
-    (EXTRAS_DIR / f"{name}.plan.json").write_text(json.dumps(
-        {"svg": out.name, "ground": colours[0], "gain": recipe["gain"]}, separators=(",", ":")) + "\n")
+    plan = EXTRAS_DIR / f"{name}.plan.json"
+    if not plan.exists() or not json.loads(plan.read_text()).get("authored"):
+        plan.write_text(json.dumps(
+            {"svg": out.name, "ground": colours[0], "gain": recipe["gain"]}, separators=(",", ":")) + "\n")
     print(f"{name}: {len(colours)} colours {' '.join(colours)}; {shapes} shapes ({circles} circles) "
           f"-> {out.relative_to(IMAGE_DIR.parent.parent)} ({out.stat().st_size // 1024} KB)")
     if preview:

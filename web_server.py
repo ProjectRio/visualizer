@@ -41,7 +41,14 @@ STATIC_TYPES = {
 }
 
 
+class StudioServer(ThreadingHTTPServer):
+    # Chrome requests a whole tree of ES modules in parallel.
+    request_queue_size = 64
+
+
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, fmt, *args):
         pass
 
@@ -62,6 +69,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = unquote(urlparse(self.path).path)
 
+        if path == "/favicon.ico":
+            return self.send_payload(b"", "image/x-icon", 204)
         if path == "/":
             path = "/index.html"
 
@@ -73,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/stadium/"):
             name = path[len("/api/stadium/"):]
-            stadium = api.load_stadium(name)
+            stadium = api.load_stadium(name, reference=urlparse(self.path).query == "paint=1")
             if stadium is None:
                 return self.send_json({"error": "unknown stadium"}, 404)
             return self.send_json(stadium)
@@ -87,11 +96,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/instructions":
             return self.send_payload(INSTRUCTIONS.read_text(), "text/plain; charset=utf-8")
 
+        # Optional offline studio dependencies, confined to Three's JS modules.
+        three = ROOT / "node_modules" / "three"
+        if path.startswith("/three/"):
+            target = (three / path.removeprefix("/three/")).resolve()
+            if three in target.parents and target.suffix == ".js" and target.is_file():
+                return self.send_payload(target.read_bytes(), STATIC_TYPES[".js"])
         # static files from web/
         target = (WEB_DIR / path.lstrip("/")).resolve()
         if WEB_DIR in target.parents and target.is_file():
             ctype = STATIC_TYPES.get(target.suffix, "application/octet-stream")
-            return self.send_payload(target.read_bytes(), ctype)
+            content = target.read_bytes()
+            if target.suffix == ".html" and (three / "build/three.module.js").is_file():
+                content = content.replace(b"https://cdn.jsdelivr.net/npm/three@0.169.0/", b"/three/")
+            return self.send_payload(content, ctype)
 
         self.send_json({"error": "not found"}, 404)
 
@@ -151,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 5261
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = StudioServer(("127.0.0.1", port), Handler)
     print(f"RioVisualizer running at http://127.0.0.1:{port}")
     server.serve_forever()
 

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Stadium Studio · Rio</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+        }
+      }
+    </script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #09141d;
+        color: #ebf4fa;
+        font: 14px system-ui;
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+      }
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 14px 20px;
+      }
+      strong {
+        font-size: 17px;
+        margin-right: 12px;
+      }
+      a {
+        color: #77edc2;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        background: #162938;
+        border: 1px solid #32485a;
+        border-radius: 7px;
+        padding: 7px 10px;
+      }
+      #viewport {
+        flex: 1;
+        position: relative;
+        min-height: 0;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+      #labels {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      output {
+        margin-left: auto;
+        color: #84edc8;
+        font-variant-numeric: tabular-nums;
+      }
+      label {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      input {
+        accent-color: #60efc2;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Rio &nbsp;/&nbsp; Stadium Studio</strong>
+      <select id="park" aria-label="Stadium"></select>
+      <select id="look" aria-label="Surface">
+        <option value="studio">Materials</option>
+        <option value="classic">Classic palette</option>
+        <option value="paint">Raster reference</option>
+        <option value="debug">Collision</option>
+      </select>
+      <select id="shot" aria-label="Camera">
+        <option>Draft</option>
+        <option>Coast</option>
+        <option>Infield</option>
+        <option>Plate</option>
+        <option>Outfield</option>
+        <option>Overhead</option>
+      </select>
+      <label><input id="night" type="checkbox" />Night</label>
+      <label><input id="motion" type="checkbox" />Motion</label>
+      <label><input id="budget" type="checkbox" checked />Broadcast</label>
+    </header>
+    <div id="viewport"><div id="labels"></div></div>
+    <footer>
+      <a href="/">Hit visualizer</a> Drag to orbit · Scroll to zoom
+      <label>Exposure <input id="light" type="range" min=".6" max="1.6" step=".05" value="1" /></label>
+      <button id="save">Save view</button><button id="recall">Recall</button><output id="stats">Loading</output>
+    </footer>
+    <script type="module" src="./studio.js"></script>
+  </body>
+</html>

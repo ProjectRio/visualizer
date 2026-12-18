@@ -60,8 +60,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { getTheme } from './themes.js';
-import { applyEnvironment as applyStreamEnvironment, buildStadium as buildStreamStadium, pulseGlow, setupSunShadows } from './stadium.js';
-import { buildHazards, buildHazardColliders } from './hazards.js';
+import { applyEnvironment as applyStreamEnvironment, pulseGlow, setupSunShadows } from './stadium.js';
+import { buildPark } from './park.js';
+import { computeWallProfile, wallDistanceAt } from './diamond.js';
+import { buildHazardColliders } from './hazards.js';
 
 const METERS_TO_FEET = 3.28084;
 const PATH_COLORS = [0xffffff, 0xffd24d, 0x6ecbff, 0xff8fe1, 0x9dff8f];
@@ -122,8 +124,6 @@ const ANIM_TAIL_MS = 150;           // extra rendered frames so the final state 
 // the locked broadcast pose (lockCamera)
 const BROADCAST_POS = [0, 19, -32];
 const BROADCAST_LOOK = [0, 2, 42];
-// pitcher's mound center (game/scene z; x = 0), every stadium
-const MOUND_Z = 18.5;
 const UP_Y = new THREE.Vector3(0, 1, 0);
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -164,10 +164,19 @@ function contrastColor(c) {
   return c.map(v => 1 - v / 2);
 }
 
-function disposeGroup(group) {
+function disposeGroup(group, sharedMap) {
+  const disposed = new Set();
   group.traverse(obj => {
     if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) obj.material.dispose();
+    for (const m of [obj.material].flat()) {
+      if (!m || disposed.has(m)) continue;
+      if (m.map && m.map !== sharedMap && !disposed.has(m.map)) {
+        m.map.dispose();
+        disposed.add(m.map);
+      }
+      m.dispose();
+      disposed.add(m);
+    }
     if (obj.isCSS2DObject) obj.element.remove();
   });
   group.clear();
@@ -251,15 +260,18 @@ export class HitRenderer {
    */
   // shadows: sun + lamp shadow maps, baked once per stadium (see _bakeShadows)
   // night:   use the park's after-dark theme where it has one (themes.js)
-  // paint:   true draws each park in its baked picture of the real field and
-  //          walls; false is the colours look (one flat colour per surface,
-  //          with the field's true shapes laid on as clean vector geometry).
-  //          See setPaint().
+  // paint: developer reference only. Requires a payload with Paint.
+  // broadcast: one physical pixel per CSS pixel, one cached sun shadow,
+  //            no idle glow loop. Playback still uses 60 Hz input samples.
   // autoRender: false leaves the frame loop off (the stills page drives it)
-  constructor({ viewport, labels, orbit = true, cinematic = false, fixedCam = false, viewMode = 'stream', perf = false, shortHitM = null, shadows = true, night = false, paint = true, autoRender = true }) {
+  constructor({ viewport, labels, orbit = true, cinematic = false, fixedCam = false, viewMode = 'stream', perf = false, shortHitM = null, shadows = true, night = false, paint = false, autoRender = true, broadcast = cinematic, classic = false }) {
     this.viewport = viewport;
     this.viewMode = viewMode;
     this.cinematic = cinematic;
+    this.broadcast = broadcast;
+    this.classic = classic;
+    this._lastFrame = -Infinity;
+    this._frameScale = 1;
     this.fixedCam = fixedCam;
     this.shadows = shadows;
     this.night = night;
@@ -273,7 +285,6 @@ export class HitRenderer {
     this.stadiumJsonCache = null;
     this.currentStadiumName = null;
     this._wallProfile = null; // per-azimuth outfield-wall distances (hero clamp)
-    this._foulAz = null;      // per-side fair/foul boundary azimuths (painted lines)
     this._stadiumMesh = null; // stream stadium mesh (HR truncation raycasts)
     this._lastShotShort = false; // last setHit resolved to the gentle cam
     this.pulsingMaterials = [];
@@ -320,7 +331,7 @@ export class HitRenderer {
     // Cap the backing resolution. OBS/CEF can report a high devicePixelRatio (or
     // the source gets scaled up), and uncapped this multiplies every antialiased
     // fragment — the main steady-state cost. 2x is plenty for a broadcast canvas.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, broadcast ? 1 : 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Shadow maps are baked once per stadium (the park and its lamps never
     // move), so they cost nothing per frame — see _bakeShadows().
@@ -340,7 +351,7 @@ export class HitRenderer {
 
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x404040, 1);
     this.sunLight = new THREE.DirectionalLight(0xffffff, 1);
-    setupSunShadows(this.sunLight);
+    setupSunShadows(this.sunLight, broadcast ? 1024 : 2048);
     this.sunLight.castShadow = shadows;
     this.scene.add(this.hemiLight, this.sunLight, this.sunLight.target);
 
@@ -421,98 +432,10 @@ export class HitRenderer {
   setStadium(name, json) {
     this.currentStadiumName = name;
     this.stadiumJsonCache = json;
-    this._wallProfile = this._computeWallProfile(json);
-    this._foulAz = this._computeFoulAz(json);
+    this._wallProfile = computeWallProfile(json);
     this.buildStadium();
     if (this.fixedCam) this.lockCamera();
     this._dirty = true;
-  }
-
-  // Fair/foul boundary azimuth per side, measured from the collision mesh:
-  // foul-side ground triangles carry the 0x80 flag, so the true painted
-  // line belongs exactly at the border between flagged and unflagged ground
-  // — NOT on the 1B/3B base corners, which sit slightly fair of it. Per
-  // side, the boundary is bracketed between the widest fair centroid and
-  // the narrowest foul centroid; their midpoint is the line.
-  _computeFoulAz(json) {
-    const fairMax = { right: -Infinity, left: -Infinity };
-    const foulMin = { right: Infinity, left: Infinity };
-    for (const box of json['Triangle Collections']) {
-      for (const coll of box['Triangles']) {
-        const pts = coll['Points'];
-        const step = coll['CollectionType'] === 0 ? 3 : 1;
-        for (let i = 0; i + 2 < pts.length; i += step) {
-          const t = pts[i + 2].CollisionType;
-          const base = t & 0x0f;
-          if (base === 0x02 || base === 0x03 || base === 0x05) continue; // walls / oob / back
-          const cx = (pts[i].Point.X + pts[i + 1].Point.X + pts[i + 2].Point.X) / 3;
-          const cz = (pts[i].Point.Z + pts[i + 1].Point.Z + pts[i + 2].Point.Z) / 3;
-          const r = Math.hypot(cx, cz);
-          if (r < 18 || r > 100) continue; // skip the home-plate area + beyond the wall
-          const az = Math.atan2(cx, cz);
-          if (Math.abs(az) > 1.1) continue;
-          const side = az >= 0 ? 'right' : 'left';
-          const a = Math.abs(az);
-          if ((t & 0xf0) === 0x80) { if (a < foulMin[side]) foulMin[side] = a; }
-          else if (a > fairMax[side]) fairMax[side] = a;
-        }
-      }
-    }
-    const out = {};
-    for (const side of ['right', 'left']) {
-      let az = null;
-      if (foulMin[side] < Infinity && fairMax[side] > -Infinity) {
-        az = (foulMin[side] + fairMax[side]) / 2;
-      }
-      // sanity window (34°–54°); a degenerate read falls back to true 45°
-      out[side] = az != null && az > 0.6 && az < 0.95 ? az : Math.PI / 4;
-    }
-    return out;
-  }
-
-  // Per-azimuth outfield-wall distance profile (game coords, horizontal),
-  // measured from wall-typed collision triangles. Azimuth 0 = dead center
-  // field; ±~45° = the foul lines. Used to stop the hero crane at the fence.
-  _computeWallProfile(json) {
-    const N = 24, HALF = Math.PI / 3.2; // wedge slightly wider than fair territory
-    const buckets = new Array(N).fill(Infinity);
-    const all = [];
-    for (const box of json['Triangle Collections']) {
-      for (const coll of box['Triangles']) {
-        const pts = coll['Points'];
-        const step = coll['CollectionType'] === 0 ? 3 : 1;
-        for (let i = 0; i + 2 < pts.length; i += step) {
-          if ((pts[i + 2].CollisionType & 0x0f) !== 0x02) continue; // wall only
-          const cx = (pts[i].Point.X + pts[i + 1].Point.X + pts[i + 2].Point.X) / 3;
-          const cz = (pts[i].Point.Z + pts[i + 1].Point.Z + pts[i + 2].Point.Z) / 3;
-          const d = Math.hypot(cx, cz);
-          if (d < 40) continue; // backstop / dugout walls
-          const az = Math.atan2(cx, cz);
-          if (Math.abs(az) > HALF) continue;
-          const b = Math.min(N - 1, Math.floor(((az + HALF) / (2 * HALF)) * N));
-          buckets[b] = Math.min(buckets[b], d);
-          all.push(d);
-        }
-      }
-    }
-    if (!all.length) return null;
-    all.sort((a, b) => a - b);
-    return { buckets, half: HALF, median: all[(all.length - 1) >> 1] };
-  }
-
-  // Wall distance (m from home) at a game-coords azimuth: nearest populated
-  // bucket, falling back to the stadium's median wall distance.
-  _wallDistanceAt(az) {
-    const wp = this._wallProfile;
-    if (!wp) return null;
-    const N = wp.buckets.length;
-    const b0 = Math.max(0, Math.min(N - 1, Math.floor(((az + wp.half) / (2 * wp.half)) * N)));
-    for (let r = 0; r < N; r++) {
-      for (const b of r === 0 ? [b0] : [b0 - r, b0 + r]) {
-        if (b >= 0 && b < N && wp.buckets[b] < Infinity) return wp.buckets[b];
-      }
-    }
-    return wp.median;
   }
 
   // Stop a home-run flight where it first enters stadium geometry (stands /
@@ -525,7 +448,7 @@ export class HitRenderer {
     const mesh = this._stadiumMesh;
     if (!mesh || points.length < 2) return points;
     const last = points[points.length - 1];
-    const wall = this._wallDistanceAt(Math.atan2(last[0], last[2]));
+    const wall = wallDistanceAt(this._wallProfile, Math.atan2(last[0], last[2]));
     const startDist = wall != null ? wall * 0.7 : 60;
     this.scene.updateMatrixWorld(true);
     const ray = new THREE.Raycaster();
@@ -676,7 +599,8 @@ export class HitRenderer {
 
   buildStadium() {
     if (!this.stadiumJsonCache) return;
-    disposeGroup(this.stadiumGroup);
+    this._stadiumBuild?.dispose();
+    disposeGroup(this.stadiumGroup, this.glowTexture);
     this.pulsingMaterials = [];
     this._handBoxes = null;
     this._stadiumMesh = null;
@@ -687,18 +611,19 @@ export class HitRenderer {
     this.applyEnvironment(theme);
 
     if (this.viewMode === 'stream') {
-      const built = buildStreamStadium(this.stadiumJsonCache, theme, { shadows: this.shadows, paint: this.paint });
+      const built = buildPark(this.stadiumJsonCache, theme, {
+        shadows: this.shadows, paint: this.paint, classic: this.classic,
+        broadcast: this.broadcast, glowTexture: this.glowTexture, profile: this._wallProfile,
+      });
       this.stadiumGroup.add(built.group);
       this._stadiumBuild = built;
-      this._stadiumMesh = built.base; // HR flight-truncation raycast target
-      this._hazards = buildHazards(this.stadiumJsonCache.Park, theme, { shadows: this.shadows, glowTexture: this.glowTexture });
-      built.group.add(this._hazards.group);
-      built.glow.push(...this._hazards.glow);
-      this.pulsingMaterials = [...built.pulsing, ...this._hazards.pulsing];
-      this._hazards.update(performance.now());
-      this._buildInfield(theme);
+      this._stadiumMesh = built.base;
+      this._hazards = built.hazards;
+      this.pulsingMaterials = built.pulsing;
+      this._handBoxes = built.boxes;
+      this._applyBatterHand();
       this._bakeShadows();
-      built.ready.then(() => { this._dirty = true; });
+      built.ready.then(() => { this._dirty = true; }).catch(error => console.error('Stadium field:', error));
       return;
     }
 
@@ -747,112 +672,6 @@ export class HitRenderer {
       new THREE.LineBasicMaterial({ vertexColors: true })));
     // the hazards' own collision triangles, where the physics tests them
     this.stadiumGroup.add(buildHazardColliders(this.stadiumJsonCache.Park));
-  }
-
-  // Bases, home plate, batter's boxes + pitcher's mound (stream view). Every
-  // stadium uses the standard MLB diamond, meters, matching the game's
-  // throw-target coordinates. theme.infield can override mound colors;
-  // theme.moundPanels (buildStadium) recolors the stadium's own panel
-  // geometry around the mound.
-  _buildInfield(theme) {
-    const infield = theme.infield || {};
-    const white = new THREE.MeshLambertMaterial({ color: 0xf4f2ea, side: THREE.DoubleSide });
-    const dirt = new THREE.MeshLambertMaterial({ color: infield.mound || 0xb98d5e });
-
-    // mound: low dirt cone + rubber, centered on the pitching coordinate. A
-    // painted park already shows its own mound (stone at Bowser Castle, the
-    // sun emblem at Wario Palace), so there only the rubber is added.
-    const painted = this.paint && !!this.stadiumJsonCache?.Paint && theme.paint !== false;
-    if (!painted) {
-      const mound = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.0, 0.42, 32), dirt);
-      mound.castShadow = mound.receiveShadow = this.shadows;
-      mound.position.set(0, 0.21, MOUND_Z);
-      this.stadiumGroup.add(mound);
-    }
-    const rubber = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.06, 0.22), white);
-    rubber.position.set(0, painted ? 0.06 : 0.46, MOUND_Z);
-    this.stadiumGroup.add(rubber);
-
-    // 1B/2B/3B at the game's throw-target coordinates; corners face the basepaths
-    const BASES = [[18.95, 19.4], [0.1, 39], [-18.95, 19.4]];
-    for (const [x, z] of BASES) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 1.15), white);
-      base.rotation.y = Math.PI / 4;
-      base.position.set(x, 0.08, z);
-      this.stadiumGroup.add(base);
-    }
-
-    // painted foul lines: out to the outfield wall along each side's TRUE
-    // fair/foul boundary (measured from the collision mesh — see
-    // _computeFoulAz), length from the stadium's wall profile. A thin white
-    // strip just above the grass, built along +z inside a group so a
-    // Y-rotation aims it down its azimuth; starts past the batter's boxes
-    // so it never paints through them.
-    // A painted park carries the game's own foul lines, so none are added there.
-    const FOUL_START_M = 3.2, FOUL_W = 0.24;
-    for (const sx of painted ? [] : [1, -1]) {
-      const az = sx * (this._foulAz?.[sx === 1 ? 'right' : 'left'] ?? Math.PI / 4);
-      const len = Math.max((this._wallDistanceAt(az) ?? 95) - FOUL_START_M, 1);
-      const strip = new THREE.Mesh(new THREE.PlaneGeometry(FOUL_W, len), white);
-      strip.rotation.x = -Math.PI / 2;
-      strip.position.set(0, 0.05, FOUL_START_M + len / 2);
-      const holder = new THREE.Group();
-      holder.add(strip);
-      holder.rotation.y = az;
-      this.stadiumGroup.add(holder);
-    }
-
-    // home plate: proper pentagon — flat edge toward the pitcher (+z), point
-    // toward the catcher. Scaled up like the bases so it reads on broadcast.
-    // Shape y maps to -z after rotation.x = -PI/2, so front edge = shape -y.
-    const plateShape = new THREE.Shape();
-    plateShape.moveTo(-0.575, -0.35);
-    plateShape.lineTo(0.575, -0.35);   // flat front edge (faces pitcher)
-    plateShape.lineTo(0.575, 0.05);
-    plateShape.lineTo(0, 0.62);        // point (faces catcher)
-    plateShape.lineTo(-0.575, 0.05);
-    plateShape.closePath();
-    const plateGeo = new THREE.ExtrudeGeometry(plateShape, { depth: 0.1, bevelEnabled: false });
-    const plate = new THREE.Mesh(plateGeo, white);
-    plate.rotation.x = -Math.PI / 2;
-    plate.position.set(0.05, 0.02, 0.25);
-    this.stadiumGroup.add(plate);
-
-    // batter's boxes flanking the plate. Handedness (from behind home looking
-    // at the pitcher): a RIGHT-handed batter stands on the third-base side —
-    // 3B is game-x -18.95, which renders screen-LEFT (world X is flipped;
-    // 1B at game-x +18.95 renders on the right).
-    const BOX_W = 1.35, BOX_D = 2.35, BOX_OFF = 1.5;
-    const makeBox = (gx) => {
-      const g = new THREE.Group();
-      const hw = BOX_W / 2, hd = BOX_D / 2;
-      const outlineMat = new THREE.LineBasicMaterial({
-        // a painted park has its own chalk boxes: ours only shows for the batter's side
-        color: 0xf4f2ea, transparent: true, opacity: painted ? 0 : 0.5,
-      });
-      const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-hw, 0, -hd), new THREE.Vector3(hw, 0, -hd),
-        new THREE.Vector3(hw, 0, hd), new THREE.Vector3(-hw, 0, hd),
-      ]), outlineMat);
-      outline.position.y = 0.035;
-      g.add(outline);
-      const fillMat = new THREE.MeshBasicMaterial({
-        color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide,
-      });
-      const fill = new THREE.Mesh(new THREE.PlaneGeometry(BOX_W * 0.92, BOX_D * 0.92), fillMat);
-      fill.rotation.x = -Math.PI / 2;
-      fill.position.y = 0.03;
-      g.add(fill);
-      g.position.set(0.05 + gx, 0, 0.3);
-      g.userData = { fillMat, outlineMat, restOpacity: outlineMat.opacity };
-      this.stadiumGroup.add(g);
-      return g;
-    };
-    this._handBoxes = {
-      Right: makeBox(-BOX_OFF), // third-base side
-      Left: makeBox(BOX_OFF),   // first-base side
-    };
-    this._applyBatterHand();
   }
 
   buildHitScene() {
@@ -1326,7 +1145,7 @@ export class HitRenderer {
     // tracking rotationally (landingLook stays true to the visible stop).
     const fin = this._drawnStops[0] || path.final || path.points[path.points.length - 1];
     const landDist = Math.hypot(fin[0], fin[2]);
-    const wall = this._wallDistanceAt(Math.atan2(fin[0], fin[2])); // game coords
+    const wall = wallDistanceAt(this._wallProfile, Math.atan2(fin[0], fin[2])); // game coords
     const chaseDist = wall != null ? Math.min(landDist, wall + HERO_WALL_MARGIN_M) : landDist;
     const chase = landing.clone();
     if (landDist > 1e-3 && chaseDist < landDist) {
@@ -1479,7 +1298,7 @@ export class HitRenderer {
       s * s * st.from.z + 2 * s * e * st.ctrl.z + e * e * st.end.z);
     if (!this._camLookCur) this._camLookCur = st.look0.clone();
     const desired = this._playing ? this._ballScene : st.landingLook;
-    this._camLookCur.lerp(desired, 0.09);
+    this._camLookCur.lerp(desired, 1 - .91 ** this._frameScale);
     this.camera.lookAt(this._camLookCur);
   }
 
@@ -1489,7 +1308,7 @@ export class HitRenderer {
       .addScaledVector(st.dir, FOLLOW_PUSH_M * easeInOutSine(p));
     if (!this._camLookCur) this._camLookCur = st.look0.clone();
     const desired = this._playing ? this._ballScene : st.landingLook;
-    this._camLookCur.lerp(desired, 0.07);
+    this._camLookCur.lerp(desired, 1 - .93 ** this._frameScale);
     this.camera.lookAt(this._camLookCur);
   }
 
@@ -1588,7 +1407,7 @@ export class HitRenderer {
     }
     if (!this._cam) return;
     // Fixed framing; the view follows the ball (eased) and settles on landing.
-    this.camera.position.lerp(this._cam.pos, 0.08);
+    this.camera.position.lerp(this._cam.pos, 1 - .92 ** this._frameScale);
     const target = this._cam.lastBall;
     this.camera.lookAt(target);
   }
@@ -1597,14 +1416,18 @@ export class HitRenderer {
     this._raf = requestAnimationFrame(this._animate);
     const now = performance.now();
 
+    if (this.broadcast) {
+      if (document.hidden || (!this._dirty && now - this._lastFrame < 1000 / 30 - 1)) return;
+    }
     if (this.cinematic) {
       // Render-on-demand: while held with nothing moving, skip all GPU/label
       // work so we don't contend with the OBS encoder. Frames stay alive while
       // the flight plays, trail effects run out (_animUntil covers red fades,
       // HR/star crawls, camera glides + a small tail), the spray idle orbit
-      // is running, a hazard pulses, or a discrete change set _dirty.
+      // is running, or a discrete change set _dirty. In broadcast mode
+      // ambient effects advance only when a frame is already needed.
       const pulsing = this.pulsingMaterials.length > 0;
-      const active = this._playing || pulsing || this._dirty
+      const active = this._playing || (pulsing && !this.broadcast) || this._dirty
         || now < this._animUntil || this._sprayCamActive(now);
       if (!active) return;
 
@@ -1623,6 +1446,8 @@ export class HitRenderer {
       this._updateImpacts(elapsed);
       // hazards idle on the wall clock and act out the shot's events by frame
       if (this._hazards) this._hazards.update(now, this.lastSim ? elapsed * 60 / 1000 : null);
+      // Match the 60 Hz camera smoothing at 30 Hz. Exclude idle time.
+      this._frameScale = Math.min(3, Math.max(0, now - Math.max(this._lastFrame, this._playStart)) * .06);
       this._updateCinematicCamera(now, elapsed);
       this._renderFrame(now, pulsing);
       this._dirty = false;
@@ -1642,6 +1467,8 @@ export class HitRenderer {
   }
 
   _renderFrame(now, pulsing) {
+    this._lastFrame = now;
+    this._stadiumBuild?.update(now);
     // hazard pulse in stream view (only when there are emissive materials)
     if (pulsing) pulseGlow(this.pulsingMaterials, now);
     const t0 = this.perf ? performance.now() : 0;
@@ -1656,9 +1483,13 @@ export class HitRenderer {
   dispose() {
     if (this._raf) cancelAnimationFrame(this._raf);
     window.removeEventListener('resize', this._onResize);
-    disposeGroup(this.stadiumGroup);
+    this._stadiumBuild?.dispose();
+    disposeGroup(this.stadiumGroup, this.glowTexture);
     disposeGroup(this.hitGroup);
     if (this.scene.background?.dispose) this.scene.background.dispose();
+    this.controls?.dispose();
+    this.sunLight.shadow.dispose();
+    this.glowTexture.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode) {
       this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);

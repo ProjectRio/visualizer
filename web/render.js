@@ -11,7 +11,7 @@
 // x-flip) so anything can be pinned to the picture.
 //
 // Query: stadium=<name>  w=1400 h=1050  live=1 (keep animating, no output)
-//        paint=0 (the colours look)  night=0 (the day theme)
+//        paint=1 (reference only)  night=0 (the day theme)
 //        cx cy cz tx ty tz fov (camera overrides while tuning)  shadows=0
 
 import * as THREE from 'three';
@@ -41,7 +41,7 @@ async function main() {
   const hr = new HitRenderer({
     viewport, labels: document.getElementById('labels'),
     orbit: false, autoRender: false, shadows, night: hasNight(stadiumName) && params.get('night') !== '0',
-    paint: params.get('paint') !== '0',
+    paint: params.get('paint') === '1',
   });
   hr.renderer.setPixelRatio(1);
   hr.renderer.setSize(width, height, false);
@@ -65,7 +65,7 @@ async function main() {
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.55, 0.86));
   composer.addPass(new OutputPass());
 
-  const json = await (await fetch(`/api/stadium/${encodeURIComponent(stadiumName)}`)).json();
+  const json = await (await fetch(`/api/stadium/${encodeURIComponent(stadiumName)}${params.get('paint') === '1' ? '?paint=1' : ''}`)).json();
   hr.setStadium(stadiumName, json);
   hr.world.updateMatrixWorld(true);
   const built = hr._stadiumBuild;
@@ -74,6 +74,7 @@ async function main() {
   if (live) {
     const animate = () => {
       requestAnimationFrame(animate);
+      built.update(performance.now());
       pulseGlow(hr.pulsingMaterials, performance.now());
       composer.render();
     };
@@ -82,17 +83,37 @@ async function main() {
     return;
   }
 
+  hr._hazards.update(0);
   // Base pass: the finished park (shadow maps bake on this first render).
   pulseGlow(hr.pulsingMaterials, 0, 0);
   composer.render();
   const sceneUrl = hr.renderer.domElement.toDataURL('image/webp', 0.92);
 
-  // Glow pass: only what emits light, on a transparent background.
-  for (const child of hr.stadiumGroup.children) child.visible = child === built.group;
-  for (const child of built.group.children) child.visible = built.glow.includes(child);
+  // A depth pass keeps the lava sea behind the field. Glow emitters can
+  // live several groups deep, including the pools and distant lava falls.
   hr.scene.background = null;
   hr.renderer.setClearColor(0x000000, 0);
-  hr.renderer.render(hr.scene, camera);
+  hr.renderer.clear();
+  if (built.glow.length) {
+    const depth = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
+    hr.scene.overrideMaterial = depth;
+    hr.renderer.render(hr.scene, camera);
+    hr.scene.overrideMaterial = null;
+    hr.renderer.autoClear = false;
+    built.group.traverse(obj => {
+      if (!obj.material) return;
+      obj.visible = built.glow.includes(obj);
+      if (obj.visible && obj.material.userData.baseColor) {
+        // The detail is already in the base image. The pulse is a tint only.
+        obj.material = new THREE.MeshBasicMaterial({
+          color: obj.material.userData.baseColor, toneMapped: false,
+          side: THREE.DoubleSide, polygonOffset: true, polygonOffsetUnits: -1,
+        });
+      }
+    });
+    hr.renderer.render(hr.scene, camera);
+    depth.dispose();
+  }
   const glowUrl = hr.renderer.domElement.toDataURL('image/png');
 
   const matrix = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(hr.world.matrixWorld);

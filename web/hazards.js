@@ -93,7 +93,85 @@ function blobShadow(radius, opacity = 0.32) {
 // An actor is { object, idle?(t), play?(frame, events), reset?() } where t is
 // seconds on the wall clock and frame is the shot's frame.
 
+// Batch rigid details in their parent's local space. Keep the parent alive
+// for animation and keep moving children (eyes, stars, flames) separate.
+function batchParts(group, parts) {
+  if (parts.length < 2) return;
+  const geometries = parts.map(part => {
+    part.updateMatrix();
+    return part.geometry.clone().applyMatrix4(part.matrix);
+  });
+  const first = parts[0];
+  const combined = new THREE.Mesh(mergeGeometries(geometries), first.material);
+  combined.castShadow = first.castShadow;
+  combined.receiveShadow = first.receiveShadow;
+  group.remove(...parts);
+  group.add(combined);
+}
+
+// Mario's five beach palms have tall curved trunks and two tiers of folded
+// fronds. Batch the blades per crown so the replay can sway them together.
+function buildBeachPalm(spec, shadows) {
+  const g = new THREE.Group();
+  const trunk = new THREE.CylinderGeometry(0.66, 1.05, 23, 9, 12);
+  const pos = trunk.attributes.position;
+  const bark = [];
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getY(i) / 23 + 0.5;
+    pos.setXYZ(i, pos.getX(i) - 3 * t * t, 25 * t - 4, pos.getZ(i));
+    bark.push(...new THREE.Color(Math.round(t * 12) % 2 ? '#be8151' : '#d69a60').toArray());
+  }
+  trunk.setAttribute('color', new THREE.Float32BufferAttribute(bark, 3));
+  trunk.computeVertexNormals();
+  g.add(mesh(trunk, mat('#ffffff', { vertexColors: true }), shadows));
+  const vertices = [],
+    colors = [];
+  for (let i = 0; i < 12; i++) {
+    const high = i % 2,
+      a = (TAU * i) / 12,
+      len = (high ? 9.6 : 11.3) + Math.sin(i * 5);
+    const leaf = new THREE.Color(high ? '#83d642' : '#3cb442');
+    const point = (u, v) => {
+      const x = u * len,
+        w = v * 2.05 * Math.sin(Math.PI * u) ** 0.64;
+      const y = (high ? 13 : 8) * u * (1 - u) - (high ? 0.5 : 6) * u * u - Math.abs(w) * 0.47;
+      return [x * Math.cos(a) - w * Math.sin(a), y, x * Math.sin(a) + w * Math.cos(a)];
+    };
+    for (let j = 0; j < 7; j++)
+      for (const side of [-1, 1]) {
+        const u = j / 7,
+          v = (j + 1) / 7;
+        const a = point(u, 0),
+          b = point(v, 0),
+          c = point(v, side),
+          d = point(u, side);
+        const ink = leaf.clone().multiplyScalar((0.74 + 0.38 * u) * (side < 0 ? 0.89 : 1));
+        for (const pt of [a, b, c, a, c, d]) {
+          vertices.push(...pt);
+          colors.push(ink.r, ink.g, ink.b);
+        }
+      }
+  }
+  const blade = new THREE.BufferGeometry();
+  blade.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  blade.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  blade.computeVertexNormals();
+  const crown = mesh(blade, mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide }), shadows);
+  crown.position.set(-3, 21, 0);
+  g.add(crown);
+  g.scale.setScalar(spec.scale || 1);
+  g.position.set(...spec.pos);
+  g.rotation.y = rad(spec.yaw || 0);
+  return {
+    object: g,
+    idle: (t) => {
+      crown.rotation.z = 0.04 * Math.sin(0.8 * t + spec.pos[0]);
+    },
+  };
+}
+
 function buildPalm(spec, { shadows, theme }) {
+  if (theme.surface === 'island') return buildBeachPalm(spec, shadows);
   const g = new THREE.Group();
   const trunkMat = mat(theme.props?.trunk || '#8a6a45');
   const leafMat = mat(theme.props?.leaf || '#3f9a3c', { side: THREE.DoubleSide });
@@ -119,6 +197,11 @@ function buildPalm(spec, { shadows, theme }) {
     holder.add(frond);
     crown.add(holder);
   }
+  batchParts(g, [...g.children]);
+  // Bake frond rotations, keeping the whole crown free to sway.
+  const leaves = crown.children.map(holder => holder.children[0]);
+  for (const leaf of leaves) crown.attach(leaf);
+  batchParts(crown, leaves);
   g.add(crown);
   g.position.set(...spec.pos);
   g.rotation.y = rad(spec.yaw || 0);
@@ -181,6 +264,10 @@ function buildThwomp(spec, { shadows, theme }) {
   for (let row = 0; row < 2; row++) for (let i = 0; i < 5; i++) {
     slab(1.05, 0.95, pale, -2.5 + i * 1.25, -1.78 - row * 1.14, -0.05);
   }
+  batchParts(g, [...g.children]);
+  for (const material of [pale, recess, dark]) {
+    batchParts(face, face.children.filter(child => child.material === material));
+  }
   g.add(face);
   g.position.set(...spec.pos);
   // its face (local -z) looks down at the infield
@@ -237,6 +324,7 @@ function buildStarPad(spec, { theme }) {
       m.position.set(Math.sin(a) * 3.0, Math.cos(a) * 3.0, 0.02);
       m.rotation.z = -a;
     }
+    batchParts(g, g.children.filter(child => child.geometry === spikeGeo));
     flat(new THREE.CircleGeometry(2.6, 28), theme.props?.pad || '#7d7658', 0.015);
     star = flat(new THREE.ShapeGeometry(starShape(2.15, 0.95)), theme.props?.padStar || '#e2cf8c', 0.03, true);
   }
@@ -375,6 +463,9 @@ function buildLavaPool(spec, { glow, pulsing, theme }) {
     stud.position.set(x, 0.06, z);
     g.add(stud);
   }
+  for (const shape of [capGeo, studGeo]) {
+    batchParts(g, g.children.filter(child => child.geometry === shape));
+  }
   return { object: g };
 }
 
@@ -446,6 +537,7 @@ function buildChomp(spec, { shadows }) {
       jaw.add(tooth);
     }
   }
+  batchParts(jaw, [...jaw.children]);
   body.add(jaw);
   body.position.y = spec.bite.centerY;
   g.add(body);
@@ -563,6 +655,7 @@ function buildPiranha(spec, { shadows }) {
     spot.position.set(Math.cos(a) * 1.2, 0.85, Math.sin(a) * 1.2);
     upper.add(spot);
   }
+  batchParts(upper, [...upper.children]);
   head.add(upper, lower);
   head.rotation.z = Math.PI / 2;           // mouth faces +x of the plant's own frame
   for (const sx of [-1, 1]) {

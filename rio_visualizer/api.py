@@ -37,6 +37,7 @@ from pyrio import (
     Stadium,
     SwingType,
 )
+from pyrio.geometry import BASE_LOCATIONS, MOUND_LOCATION, hazards
 from pyrio.geometry import fielder_reach as pyrio_fielder_reach
 from pyrio.sim import (
     ContactRecord,
@@ -603,16 +604,22 @@ def list_stadiums() -> list[str]:
     return sorted(s.label for s in Stadium if (STADIUM_DIR / f"{s.label}.json").is_file())
 
 
-def load_stadium(name: str) -> dict[str, Any] | None:
+def load_stadium(name: str, *, reference: bool = False) -> dict[str, Any] | None:
     """A stadium's collision mesh plus its rendering extras, or None if the name is unknown."""
     stadium = _stadium(name)
     if stadium is None or stadium.label not in list_stadiums():
         return None
     payload: dict[str, Any] = json.loads((STADIUM_DIR / f"{stadium.label}.json").read_text())
     for key, suffix in _EXTRAS:
+        if key == "Paint" and not reference:
+            continue
         extra = EXTRAS_DIR / f"{stadium.label}.{suffix}.json"
         if extra.is_file():
             payload[key] = json.loads(extra.read_text())
+    # pyrio 1.1 owns placement and behaviour. The render sheet also carries
+    # collider meshes for the debug view, which hazards() doesn't expose.
+    payload["Park"]["hazards"] = [dict(h.parameters) for h in hazards(stadium)]
+    payload["Diamond"] = {"bases": BASE_LOCATIONS, "mound": MOUND_LOCATION}
     return payload
 
 

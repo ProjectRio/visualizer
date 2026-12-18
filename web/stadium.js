@@ -9,6 +9,9 @@
 // the stills the next time render_stadiums.py runs.
 
 import * as THREE from 'three';
+import { buildIsland, coastalSky, floodlights } from './island.js';
+import { fieldLettering } from './markings.js';
+import { createSurfaces, fieldSurface, structure } from './surfaces.js';
 import { buildFieldPlan } from './fieldplan.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COLLISION_TYPE_KEYS } from './themes.js';
@@ -103,7 +106,8 @@ function loadPaint(paint) {
 function loadParkPicture(file) {
   let done;
   const ready = new Promise((resolve) => { done = resolve; });
-  const url = new URL(`./parks/${file}`, import.meta.url).href;
+  const base = import.meta.url;
+  const url = new URL(`./parks/${file}`, base).href;
   const texture = new THREE.TextureLoader().load(url, done, undefined, done);
   texture.flipY = false;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -234,8 +238,8 @@ function buildClouds(clouds) {
 }
 
 /**
- * Build a park (stream view). options: shadows; paint (default true) draws
- * the park in its baked picture, false in flat colours only.
+ * Build a park (stream view). options: shadows; paint (default false) draws
+ * the park in its reference picture. The default uses procedural materials.
  * Returns { group, base, glow, pulsing, lights, ready }:
  *   group    everything, to parent under the (x-flipped) world group
  *   base     the lit ground and walls (raycast target for HR truncation)
@@ -248,19 +252,23 @@ function buildClouds(clouds) {
 // the kinds of ground a field plan covers (tools/trace_fields.py PLAN_TYPES)
 const PLAN_KEYS = new Set(['grass', 'dirt', 'rough']);
 
-export function buildStadium(json, theme, { shadows = false, paint: wantPaint = true } = {}) {
+export function buildStadium(json, theme, { shadows = false, paint: wantPaint = false, broadcast = false, classic = false } = {}) {
   const group = new THREE.Group();
   const glow = [];
   const pulsing = [];
   const lights = [];
+  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars);
+  const request = new AbortController();
+  const park = theme.surface;
+
 
   // Ground and walls are collected separately: the collision mesh is a soup of
   // triangles wound both ways, and shading each one by its own normal makes
   // every panel of the floor visible. Ground faces all get a straight-up
   // normal so a surface reads as one surface; walls share vertices so they
   // shade smoothly.
-  const ground = { positions: [], colors: [], mow: [], uvs: [] };
-  const walls = { positions: [], colors: [], mow: [], uvs: [] };
+  const ground = { positions: [], colors: [], mow: [], finish: [], uvs: [] };
+  const walls = { positions: [], colors: [], mow: [], finish: [], uvs: [] };
   const emissivePositions = {};
   const edge1 = new THREE.Vector3(), edge2 = new THREE.Vector3();
 
@@ -274,13 +282,13 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
 
   const paint = wantPaint && json.Paint && theme.paint !== false ? loadPaint(json.Paint) : null;
   // Collision the game never draws (a wall that only keeps the ball in): left out of every look.
-  const hidden = new Set(json.Paint?.hidden || []);
+  const hidden = new Set(json.Colours?.hidden ?? json.Paint?.hidden ?? []);
   // theme.hide: kinds of surface a park draws some other way (DK Jungle's foul poles are vines)
   const hideKeys = new Set(theme.hide || []);
   // The colours-only look: json.Colours (tools/bake_paint.py) is { palette,
   // index: per triangle, a palette entry for an out-of-play surface or -1 }.
   // Surfaces, not triangles, carry the colour, so a wall is one colour end to end.
-  const flat = !paint && json.Colours ? json.Colours : null;
+  const flat = !classic && !paint && json.Colours ? json.Colours : null;
   // The game's textures carry its lighting baked dark; we light the park
   // ourselves, so the paint is lifted by theme.paint.gain (and tinted).
   const paintColor = new THREE.Color(theme.paint?.tint || '#ffffff').multiplyScalar(theme.paint?.gain ?? 1.6);
@@ -298,12 +306,18 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
   // tools/trace_fields.py): the ground in one colour, the true shapes of the
   // dirt, pads, paths and stripes laid over it as geometry. The plan's colours
   // already hold the day theme's paint gain; `planTint` is what this theme adds.
-  let plan = null, planGround = null;
-  if (!paint && json.Plan && theme.paint !== false) {
+  let plan = null, planGround = null, moundColor = null;
+  if (!classic && !paint && json.Plan && theme.paint !== false) {
     const planTint = new THREE.Color(theme.paint?.tint || '#ffffff').multiplyScalar((theme.paint?.gain ?? 1.6) / (json.Plan.gain || 1));
-    plan = buildFieldPlan(json.Plan, { tint: planTint, shadows });
+    plan = buildFieldPlan(json.Plan, { tint: planTint, shadows, surfaces, park, signal: request.signal });
     planGround = new THREE.Color(json.Plan.ground).multiply(planTint);
     group.add(plan.group);
+    if (park === 'island') {
+      if (json.Plan.authored) moundColor = new THREE.Color(theme.infield.mound).multiply(planTint);
+      group.add(buildIsland({ night: !!theme.stars, shadows, glow }));
+    }
+    const letters = fieldLettering(park);
+    if (letters) group.add(letters);
   }
 
   let index = -1;
@@ -340,11 +354,38 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
       if (mpColor && key === 'grass' && cx * cx + (cz - MOUND_Z) ** 2 < mpR2) c = mpColor;
       isGrass = key === 'grass' || key === 'rough' ? 1 : 0;
     }
+    let finish = 'plain';
+    if (plan && !(flat && flat.index[index] >= 0) && PLAN_KEYS.has(key)) {
+      // Inside the SVG mound footprint, the collision data already models
+      // the rise to the rubber. Shade the raised facets like the clay inlay.
+      if (moundColor && Math.abs(cx) < 4.72 && Math.abs(cz - 17.835) < 4.72 && tri.some(p => p[1] > 0)) {
+        c = moundColor;
+      }
+      finish = fieldSurface(park, c);
+    } else if (plan && park === 'island' && Math.abs(cz - 101.83) < .02 && cx < 0) {
+      finish = 'board';
+    } else if (plan && park === 'island' && cx < -6 && cx > -12 && cz > 102 && cz < 103 && tri.every(p => p[1] > 14.5)) {
+      finish = 'roundel';
+    } else if (plan && park === 'island' && cz > 105 && tri.every(p => p[1] < 1.6)) {
+      // The continuous beach replaces the game's isolated shoreline patches.
+      // Leave their indices intact for the raster and collision views.
+      return;
+    } else if (plan) {
+      finish = structure(park, key, Math.abs(normal.y), (tri[0][1]+tri[1][1]+tri[2][1])/3, c);
+    }
+    // Continuous horizontal distance along each facade. Adjacent triangles
+    // can be wound either way, so orient the tangent consistently.
+    const tangent = new THREE.Vector2(normal.z, -normal.x).normalize();
+    if (!facesIn) tangent.negate();
     for (const k of order) {
       bucket.positions.push(...tri[k]);
       bucket.colors.push(c.r, c.g, c.b);
       bucket.mow.push(isGrass);
-      bucket.uvs.push(uv[k * 2], uv[k * 2 + 1]);
+      bucket.finish.push(surfaces.id(finish));
+      const [x, y, z] = tri[k];
+      if (paint) bucket.uvs.push(uv[k * 2], uv[k * 2 + 1]);
+      else if (Math.abs(normal.y) > .98) bucket.uvs.push(x, z);
+      else bucket.uvs.push(tangent.x*x + tangent.y*z, y);
     }
   });
 
@@ -352,6 +393,7 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(bucket.colors, 3));
+    g.setAttribute('finish', new THREE.Float32BufferAttribute(bucket.finish, 1));
     g.setAttribute('mow', new THREE.Float32BufferAttribute(bucket.mow, 1));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.uvs, 2));
     return g;
@@ -365,9 +407,11 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
   const geo = mergeGeometries([groundGeo, wallGeo], false) || groundGeo;
 
   const baseMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
-  if (paint) baseMaterial.map = paint.texture;
+  if (plan) surfaces.shade(baseMaterial);
+  else if (paint) baseMaterial.map = paint.texture;
   else if (theme.mow && !plan) withMowStripes(baseMaterial, theme.mow, theme.mowCell || 14);
   const base = new THREE.Mesh(geo, baseMaterial);
+  base.renderOrder = -1000;
   base.castShadow = base.receiveShadow = shadows;
   group.add(base);
 
@@ -375,27 +419,41 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
   // sky. theme.backdrop.sea makes it a glowing sea (lava) instead of land.
   const backdrop = theme.backdrop || {};
   const seaGlow = backdrop.sea?.glow;
-  const horizonMat = seaGlow
+  const coast = plan && park === 'island';
+  const horizonMat = coast
+    ? new THREE.MeshBasicMaterial({ fog: false, toneMapped: false })
+    : seaGlow
     ? new THREE.MeshBasicMaterial({ color: backdrop.sea.color, toneMapped: false })
     : new THREE.MeshStandardMaterial({ color: backdrop.sea?.color || theme.horizon || theme.palette.oob, roughness: backdrop.sea ? 0.35 : 1, metalness: 0 });
+  if (plan && backdrop.sea) surfaces.shade(horizonMat, seaGlow ? 'lava' : park === 'island' ? 'coast' : 'sea');
   const horizon = new THREE.Mesh(new THREE.CircleGeometry(1400, 64), horizonMat);
   horizon.rotation.x = -Math.PI / 2;
   horizon.position.y = theme.horizonY ?? -0.6;
-  horizon.receiveShadow = shadows && !seaGlow;
+  horizon.receiveShadow = shadows && !seaGlow && !coast;
   group.add(horizon);
+  horizon.name = "horizon";
+  if (coast && shadows) {
+    // Receive the cached sun shadow locally, without lighting the distant sea.
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(400,400),
+      new THREE.ShadowMaterial({ opacity: theme.stars ? .15 : .26, depthWrite: false }));
+    shade.position.z = .12;
+    shade.receiveShadow = true;
+    horizon.add(shade);
+  }
   if (seaGlow) {
     horizonMat.userData.baseColor = new THREE.Color(backdrop.sea.color);
     pulsing.push(horizonMat);
     glow.push(horizon);
   }
   for (const ridge of backdrop.ridges || []) group.add(buildRidge(ridge, glow, pulsing));
-  if (backdrop.clouds) group.add(buildClouds(backdrop.clouds));
+  if (backdrop.clouds && park !== 'island') group.add(buildClouds(backdrop.clouds));
 
   for (const [key, pos] of Object.entries(emissivePositions)) {
     const hex = theme.emissive[key];
     const eg = new THREE.BufferGeometry();
     eg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     const mat = new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide, toneMapped: false });
+    if (plan && park === 'castle') surfaces.shade(mat, 'lava');
     mat.userData.baseColor = new THREE.Color(hex);
     pulsing.push(mat);
     const mesh = new THREE.Mesh(eg, mat);
@@ -414,12 +472,14 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
   }
 
   // Lamps: a point light plus a soft glow sprite where the fixture sits.
-  if (theme.lamps?.length) {
-    const glowTexture = makeGlowTexture();
-    for (const lamp of theme.lamps) {
+  const bankLights = plan && park === 'island' && theme.stars;
+  const lamps = bankLights ? floodlights : theme.lamps;
+  if (lamps?.length) {
+    const glowTexture = lamps.some(lamp => lamp.glow !== 0) ? makeGlowTexture() : null;
+    for (const lamp of lamps) {
       const light = new THREE.PointLight(lamp.color, lamp.intensity, lamp.distance || 0, lamp.decay ?? 2);
       light.position.set(lamp.x, lamp.y, lamp.z);
-      if (shadows) {
+      if (shadows && !broadcast && !bankLights) {
         light.castShadow = true;
         light.shadow.mapSize.set(1024, 1024);
         light.shadow.bias = -0.002;
@@ -442,13 +502,19 @@ export function buildStadium(json, theme, { shadows = false, paint: wantPaint = 
     }
   }
 
-  return { group, base, glow, pulsing, lights, ready: (paint || plan)?.ready ?? Promise.resolve() };
+  function dispose() {
+    request.abort();
+    surfaces.dispose();
+    group.traverse(obj => { if (obj.isInstancedMesh) obj.dispose(); });
+    for (const light of lights) light.shadow.dispose();
+  }
+  return { group, base, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
 }
 
 /** Point the scene's sky, fog, and key lights at a theme (stream view). */
 export function applyEnvironment(scene, hemi, sun, theme) {
   if (scene.background?.dispose) scene.background.dispose();
-  scene.background = makeSkyTexture(theme);
+  scene.background = theme.surface === 'island' ? coastalSky(!!theme.stars) : makeSkyTexture(theme);
   scene.fog = new THREE.FogExp2(new THREE.Color(theme.fog), theme.fogDensity);
   hemi.color.set(theme.hemi.sky);
   hemi.groundColor.set(theme.hemi.ground);

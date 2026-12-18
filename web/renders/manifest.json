@@ -23,11 +23,7 @@
         126.39226148974984
       ],
       "scene": "bowser-castle.webp",
-      "glow": "bowser-castle-glow.png",
-      "colours": {
-        "scene": "bowser-castle-colours.webp",
-        "glow": "bowser-castle-colours-glow.png"
-      }
+      "glow": "bowser-castle-glow.png"
     },
     "DK Jungle": {
       "width": 1400,
@@ -51,11 +47,7 @@
         126.39226148974984
       ],
       "scene": "dk-jungle.webp",
-      "glow": "dk-jungle-glow.png",
-      "colours": {
-        "scene": "dk-jungle-colours.webp",
-        "glow": "dk-jungle-colours-glow.png"
-      }
+      "glow": "dk-jungle-glow.png"
     },
     "Mario Stadium": {
       "width": 1400,
@@ -79,11 +71,7 @@
         126.39226148974984
       ],
       "scene": "mario-stadium.webp",
-      "glow": "mario-stadium-glow.png",
-      "colours": {
-        "scene": "mario-stadium-colours.webp",
-        "glow": "mario-stadium-colours-glow.png"
-      }
+      "glow": "mario-stadium-glow.png"
     },
     "Peach Garden": {
       "width": 1400,
@@ -107,11 +95,7 @@
         126.39226148974984
       ],
       "scene": "peach-garden.webp",
-      "glow": "peach-garden-glow.png",
-      "colours": {
-        "scene": "peach-garden-colours.webp",
-        "glow": "peach-garden-colours-glow.png"
-      }
+      "glow": "peach-garden-glow.png"
     },
     "Toy Field": {
       "width": 1400,
@@ -135,11 +119,7 @@
         126.39226148974984
       ],
       "scene": "toy-field.webp",
-      "glow": "toy-field-glow.png",
-      "colours": {
-        "scene": "toy-field-colours.webp",
-        "glow": "toy-field-colours-glow.png"
-      }
+      "glow": "toy-field-glow.png"
     },
     "Wario Palace": {
       "width": 1400,
@@ -163,11 +143,7 @@
         126.39226148974984
       ],
       "scene": "wario-palace.webp",
-      "glow": "wario-palace-glow.png",
-      "colours": {
-        "scene": "wario-palace-colours.webp",
-        "glow": "wario-palace-colours-glow.png"
-      }
+      "glow": "wario-palace-glow.png"
     },
     "Yoshi Park": {
       "width": 1400,
@@ -191,12 +167,8 @@
         126.39226148974984
       ],
       "scene": "yoshi-park.webp",
-      "glow": "yoshi-park-glow.png",
-      "colours": {
-        "scene": "yoshi-park-colours.webp",
-        "glow": "yoshi-park-colours-glow.png"
-      }
+      "glow": "yoshi-park-glow.png"
     }
   },
-  "rendered_at": "2026-11-17T06:20:12.939030+00:00"
+  "rendered_at": "2026-12-18T18:20:21.230402+00:00"
 }

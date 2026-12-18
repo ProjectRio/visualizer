@@ -25,7 +25,6 @@ const jsonPre = document.getElementById('jsonPre');
 let viewModeState = 'stream';
 let cinematicPreview = false;
 let nightMode = false;
-let paintMode = true;
 let currentParams = {};
 let renderer = makeRenderer();
 
@@ -38,7 +37,6 @@ function makeRenderer() {
     fixedCam: cinematicPreview,
     viewMode: viewModeState,
     night: nightMode,
-    paint: paintMode,
   });
 }
 
@@ -113,14 +111,6 @@ function syncNightButton() {
   nightBtn.disabled = !available;
   nightBtn.classList.toggle('on', nightMode && available);
 }
-// Paint: the parks in their baked picture of the real field (on) or in flat colours only (off).
-const paintBtn = document.getElementById('paint');
-paintBtn.addEventListener('click', () => {
-  paintMode = !paintMode;
-  paintBtn.classList.toggle('on', paintMode);
-  renderer.setPaint(paintMode);
-});
-
 nightBtn.addEventListener('click', () => {
   nightMode = !nightMode;
   syncNightButton();

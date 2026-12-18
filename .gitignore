@@ -5,3 +5,5 @@ models/
 
 # Local Rio stat files (decoded game JSONs used for replay testing)
 decoded.*.json
+
+node_modules/

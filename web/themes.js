@@ -1,14 +1,8 @@
 // Stream-view themes. One entry per stadium file stem.
 //
-// Each park is drawn from its collision triangles. Where a park has baked
-// paint (stadium JSON "Paint", tools/bake_paint.py) the field and structures
-// wear the colours and markings of the real park, and the theme supplies the
-// sky, light, backdrop and prop colours around it. The colours look (the
-// renderer's `paint: false`) is flat instead: one colour per out-of-play
-// surface (stadium JSON "Colours") and the playing field from the park's
-// vector plan (stadium JSON "Plan", web/parks/<slug>.svg, tools/trace_fields.py).
-// Where a park has neither (or the theme says `paint: false`) the theme's
-// palette colours each collision type:
+// The vector field and the collision mesh use procedural materials by default.
+// Studio also supports the baked Paint reference and the classic palette.
+// Where a park has no extras the theme colours each collision type:
 //   grass, wall, oob, foulLine, back, dirt, pitWall, pit, rough, water, chomp
 //
 // Palettes are tuned to how each stadium ACTUALLY uses the types
@@ -52,16 +46,16 @@
 //           e.g. Toy Field's HIT/COIN/bonus pads. color 'rainbow' uses a
 //           generated radial rainbow texture. No text — colors only.
 //
-// The same values live in ProjectRio-frontend (components/visualizer/
-// stadiumThemes.ts), which pre-renders these scenes for the draft room.
+// tools/export_parks.py publishes these themes with the renderer to the frontend.
 
 export const THEMES = {
   'Mario Stadium': {
+    surface: 'island',
     label: 'Sunny Island Park',
     skyTop: '#4da3e8', skyBottom: '#cdeefb',
     fog: '#cdeefb', fogDensity: 0.0014,
-    hemi: { sky: '#bdd9ff', ground: '#7fae6a', intensity: 0.95 },
-    sun: { color: '#fff3d6', intensity: 1.25, position: [-60, 120, -40] },
+    hemi: { sky: '#d4eaff', ground: '#b6ccb1', intensity: 1.25 },
+    sun: { color: '#fff4dc', intensity: 1.28, position: [-60, 120, -40] },
     lineGlow: '#ffffff',
     palette: {
       grass: '#43a047', dirt: '#c98e54', wall: '#3f5fc4', oob: '#d7dde6',
@@ -70,7 +64,7 @@ export const THEMES = {
     },
     emissive: { water: '#2fb8d8' },
     foulMult: 0.82,
-    // An island ballpark: the sea all round, palms beyond the wall.
+    // Sand extends under the stands. The water starts beyond the beach.
     horizon: '#5b7f8f', horizonY: -3,
     backdrop: {
       sea: { color: '#2f9fd0' },
@@ -78,7 +72,7 @@ export const THEMES = {
     },
     props: { trunk: '#9a7a52', leaf: '#3fa23c' },
     paint: { gain: 1.1 },
-    infield: { mound: 0xc5814e },                    // packed dirt
+    infield: { mound: 0xf48f46 },                    // packed dirt
     mow: 0.08, mowCell: 14,
     exposure: 1.0,
     // The night game: a deep sky, four light towers, the grass lit hot under them.
@@ -108,6 +102,7 @@ export const THEMES = {
   },
 
   'Bowser Castle': {
+    surface: 'castle',
     label: 'Molten Keep',
     skyTop: '#0d0a14', skyBottom: '#5a2414',
     fog: '#3a1a12', fogDensity: 0.0012,
@@ -144,11 +139,12 @@ export const THEMES = {
   },
 
   'DK Jungle': {
+    surface: 'jungle',
     label: 'Volcano Jungle',
     skyTop: '#9fb4bc', skyBottom: '#dde8e6',
     fog: '#cfdcd8', fogDensity: 0.0011,
-    hemi: { sky: '#cfe0da', ground: '#42603a', intensity: 1.0 },
-    sun: { color: '#eef4e2', intensity: 1.3, position: [-70, 90, -40] },
+    hemi: { sky: '#e6f2db', ground: '#83a661', intensity: 1.35 },
+    sun: { color: '#fff4db', intensity: 1.85, position: [-70, 90, -40] },
     lineGlow: '#fff8e0',
     palette: {
       grass: '#4a9c3e', dirt: '#6b4a2e', wall: '#7a5b3a', oob: '#4f8a40',
@@ -158,7 +154,7 @@ export const THEMES = {
     // the river is part of the park's paint (dark water, white where it breaks)
     emissive: {},
     foulMult: 0.78,
-    paint: { gain: 2.6 },
+    paint: { gain: 3.15 },
     infield: { mound: 0x8a6238 },                    // a barrel head let into the ground
     hide: ['foulLine'],                              // the foul poles are beanstalks (hazards.js), not posts
     // Deep jungle on every side, fading into mist.
@@ -174,6 +170,7 @@ export const THEMES = {
   },
 
   'Peach Garden': {
+    surface: 'garden',
     label: 'Royal Garden',
     skyTop: '#7fa9e0', skyBottom: '#f4cfd9',
     fog: '#e9d4dc', fogDensity: 0.0015,
@@ -200,6 +197,7 @@ export const THEMES = {
   },
 
   'Wario Palace': {
+    surface: 'palace',
     label: 'Desert Arena',
     skyTop: '#d9a45e', skyBottom: '#f3ddab',
     fog: '#ecd9a8', fogDensity: 0.0018,
@@ -238,6 +236,7 @@ export const THEMES = {
   },
 
   'Yoshi Park': {
+    surface: 'meadow',
     label: 'Picture-Book Meadow',
     skyTop: '#3f8fe0', skyBottom: '#bfe8f8',
     fog: '#cfeaf4', fogDensity: 0.0011,
@@ -265,6 +264,7 @@ export const THEMES = {
   },
 
   'Toy Field': {
+    surface: 'toy',
     label: 'Midnight Toy Box',
     skyTop: '#040407', skyBottom: '#0b1026',
     fog: '#070910', fogDensity: 0.00075,
