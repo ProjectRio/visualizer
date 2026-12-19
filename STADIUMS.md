@@ -33,6 +33,14 @@ The map and the transition are isolated to Studio. They do not run during still 
 - `web/park.js` combines the bowl, hazards and diamond. `web/surfaces.js` supplies the materials. `web/markings.js` draws lettering. The SVG plans use metres with home near the origin and positive Z toward centre field. The world mirrors X once.
 - Set `authored` in the plan JSON for custom drawings. The trace tool leaves those plans intact. Keep original game exports local and out of the repositories.
 
+## Peach Garden reference
+
+Choose **Game view** in Studio and the [corrected editor viewer](http://127.0.0.1:5278/?park=17). The camera clears the royal box behind home plate. Run `python3 tools/check_peach_field.py /path/to/park.glb` against entry 17, section 3, Group02. It checks the 807 path, border, terrace, mound and fountain vertices in `web/parks/garden-diamond.svg`. Chalk and decorative elements are drawn separately. The editor displays a static prop set. Playback uses pyrio's block placements from the table in `sta_c4.c`.
+
+The palace in `web/garden.js` uses the stadium shell, with a simplified crown motif and a finished rear elevation for the island view. The entrance stays at Z = 87.6 m. Only Studio grows the palace from 185 to 785 m. The miniature generator uses the same transform and retains quarter-metre precision on the facade to keep the doors clear of the stonework.
+
+The seating in `web/gallery.js` follows both banks of aisles in Group03. Both tiers are empty, with stone steps and red aisles. The boxwood uses the cut profile from Group03. The fountain uses the twenty-sided section from Group02 and the launch intervals and velocities from `sta_c4.c`. Its spray is decorative and independent of replay events.
+
 ## Yoshi Park reference
 
 Choose **Game view** to match the camera in the [local reference viewer](tools/reference/README.md). Use the corrected MSSB-Editor exporter for entry 15, section 3. Run `python3 tools/check_yoshi_field.py /path/to/s3_Group01.glb` to check the 107 retained clay, bullpen and mound vertices against that model. The two dugout patches end at the back fence. Run `node tools/check-zoom.mjs` to verify the 12 boundary points against the collision rails and compare both patches with the miniature. Both the emblem and the mound petals in `web/parks/yoshi-diamond.svg` are editable curves. The green base rims are raised bands of grass.

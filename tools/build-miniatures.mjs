@@ -11,6 +11,7 @@ try {
   const parks = await page.evaluate(async () => {
     const T = await import('three');
     const { buildPark } = await import('./park.js');
+    const { positionPalace } = await import('./garden.js');
     const { positionVillage } = await import('./meadow.js');
     const { getTheme } = await import('./themes.js');
     const { stadiums } = await (await fetch('/api/stadiums')).json();
@@ -23,6 +24,7 @@ try {
       await built.ready;
       const root = built.group;
       if (built.village) positionVillage(built.village.tower, built.village.house, Infinity);
+      if (built.palace) positionPalace(built.palace, Infinity);
       root.updateMatrixWorld(true);
       const vertices = [],
         indices = [],
@@ -44,6 +46,7 @@ try {
       for (const o of meshes.sort((a, b) => a.renderOrder - b.renderOrder)) {
         const geo = o.geometry,
           attr = geo.attributes;
+        if (o.name === 'garden-trim') continue;
         const plan = o.parent.name === 'field-plan';
         // A single depth-writing draw replaces the ordered SVG passes.
         // Keep successive colours apart and preserve the 6/8 cm button
@@ -53,7 +56,12 @@ try {
         const panel = name === 'Toy Field' && o !== built.base && !plan;
         const matrix = new T.Matrix4();
         // Avoid collapsing neighbouring wall faces onto the same plane.
-        const step = panel || o === built.base || (plan && built.village) ? 0.25 : plan ? 1 : 1.5;
+        const step =
+          panel || o === built.base || o.parent === built.palace || (plan && (built.village || built.palace))
+            ? 0.25
+            : plan
+              ? 1
+              : 1.5;
         for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
           if (o.isInstancedMesh) o.getMatrixAt(k, matrix);
           matrix.premultiply(o.matrixWorld);
@@ -64,6 +72,8 @@ try {
               p.x = step * Math.round(p.x / step);
               p.z = step * Math.round(p.z / step);
               p.y = plan ? lift / 100 : Math.round(p.y * 100) / 100;
+              // The final SVG layer is the stone lip, just below the water.
+              if (o.name === 'garden-pool') p.y = 0.42;
             }
             if (
               points.some((p) => Math.abs(p.x) > 130 || Math.abs(p.z - 42) > (built.village ? 180 : 140)) ||
@@ -73,7 +83,13 @@ try {
             normal.subVectors(points[1], points[0]).cross(side.subVectors(points[2], points[0]));
             if (
               normal.lengthSq() <
-              (plan && built.village ? 0.001 : plan || panel ? 1 : o === built.base ? 16 : 42)
+              (plan && (built.village || built.palace)
+                ? 0.001
+                : plan || panel
+                  ? 1
+                  : o === built.base
+                    ? 16
+                    : 42)
             )
               continue;
             normal.normalize();

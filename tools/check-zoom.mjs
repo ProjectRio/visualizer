@@ -56,7 +56,15 @@ try {
         3600,
       ].sort((a, b) => a - b);
       const frames = [];
-      const village = hr._stadiumBuild.village;
+      const { village, palace } = hr._stadiumBuild;
+      if (name === 'Peach Garden') {
+        if (!palace || !palace.getObjectByName('palace-trim')) throw Error('Missing palace');
+        // The miniature must include the same central spire at the final scale.
+        const spire = new T.Box3().setFromObject(palace).max.y / palace.scale.y;
+        mini.geometry.computeBoundingBox();
+        if (Math.abs(mini.geometry.boundingBox.max.y - spire * 2.55) > .01)
+          throw Error('Palace height mismatch at handoff');
+      }
       if (name === 'Yoshi Park') {
         if (!village || !village.tower.getObjectByName('mill-sails')) throw Error('Detached sails');
         // Check both dugouts against the actual fence, including its bends.
@@ -109,6 +117,11 @@ try {
         hr.camera.position.set(0, 80, -142).setLength(d).add(hr.controls.target);
         hr.camera.lookAt(hr.controls.target);
         const camera = explore(0);
+        if (palace) {
+          const t = T.MathUtils.smoothstep(d, 185, 785);
+          if (palace.rotation.y || palace.position.z !== 87.6 || Math.abs(palace.scale.y - (1 + 1.55*t)) > 1e-5)
+            throw Error('Palace moved or scaled incorrectly at ' + d);
+        }
         if (village) {
           const { tower, house } = village;
           const t = T.MathUtils.smoothstep(d, 180, 785);

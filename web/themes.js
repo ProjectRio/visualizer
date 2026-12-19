@@ -172,10 +172,10 @@ export const THEMES = {
   'Peach Garden': {
     surface: 'garden',
     label: 'Royal Garden',
-    skyTop: '#7fa9e0', skyBottom: '#f4cfd9',
-    fog: '#e9d4dc', fogDensity: 0.0015,
-    hemi: { sky: '#dcd4ec', ground: '#7c9c66', intensity: 1.0 },
-    sun: { color: '#ffe2ce', intensity: 1.1, position: [-90, 80, -30] },
+    skyTop: '#519ad8', skyBottom: '#deefff',
+    fog: '#cae4ff', fogDensity: 0.00145,
+    hemi: { sky: '#e6f2ff', ground: '#ffebdb', intensity: 1.46 },
+    sun: { color: '#fff3de', intensity: 1.28, position: [-46, 112, 4] },
     lineGlow: '#fff4ec',
     palette: {
       grass: '#4fae44', dirt: '#bd6a42', wall: '#9aa6c4', oob: '#c2bdb4',
@@ -185,12 +185,14 @@ export const THEMES = {
     emissive: { water: '#5fb0e0' },
     foulMult: 0.84,
     paint: { gain: 1.75 },
-    infield: { mound: 0xb5553f },                    // terracotta brick
+    infield: { mound: 0xd77e56 },                    // terracotta clay
     // The castle lawn, with mountains behind.
-    horizon: '#5a9a44', horizonY: -14,
+    horizon: '#62a843', horizonY: -0.65,
     backdrop: {
-      ridges: [{ radius: 430, height: 150, base: '#4a6a4a', peak: '#9aa49a', count: 34, seed: 23, jag: 0.5, y: -14 }],
-      clouds: { count: 12, color: '#ffffff', y: 150, radius: 480, seed: 9 },
+      ridges: [
+        { radius: 395, height: 89, base: '#527748', peak: '#a2b692', count: 37, seed: 23, jag: .56, y: -11, spread: .57 },
+        { radius: 270, height: 61, base: '#417046', peak: '#7aa369', count: 29, seed: 14, jag: .67, y: -10, spread: .5 },
+      ],
     },
     mow: 0.05, mowCell: 12,
     exposure: 1.0,

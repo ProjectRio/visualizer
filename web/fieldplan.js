@@ -17,6 +17,7 @@
 
 import { fieldSurface } from './surfaces.js';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 
 const LIFT = 0.02; // metres above the ground the plan lies
@@ -24,7 +25,7 @@ const CURVE_STEPS = 48; // straight pieces per curve: a 9 m circle stays round
 
 // A flat shape or stroke from the loader (x, y in the z = 0 plane) laid on the
 // ground: x stays, y becomes z, faces and normals turned to look up.
-function onGround(geometry) {
+function onGround(geometry, paving) {
   const src = geometry.getAttribute('position');
   const pos = new Float32Array(src.count * 3);
   const up = new Float32Array(src.count * 3);
@@ -42,6 +43,34 @@ function onGround(geometry) {
   // swapping x-y for x-z mirrors the winding; put the front face on top again
   for (let i = 0; i < order.length; i += 3) [order[i + 1], order[i + 2]] = [order[i + 2], order[i + 1]];
   out.setIndex(order);
+  if (paving) {
+    // ShapeGeometry has one group per SVG contour. Map each run across
+    // its own width so the two bevels follow diagonal and mitred cuts.
+    const uv = new THREE.BufferAttribute(new Float32Array(src.count * 2), 2);
+    const dx = paving[0],
+      dz = paving[1];
+    for (const { start, count } of geometry.groups) {
+      let lo = Infinity,
+        hi = -Infinity;
+      for (let k = start; k < start + count; k++) {
+        const i = order[k],
+          x = src.getX(i),
+          z = src.getY(i);
+        const v = z * dx - x * dz;
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+        uv.setXY(i, x * dx + z * dz, v);
+      }
+      const mid = (lo + hi) / 2;
+      for (let k = start; k < start + count; k++) {
+        const i = order[k];
+        // The two wide mitres at home are single corner stones.
+        if (hi - lo > 2) uv.setXY(i, 0.77, 0);
+        else uv.setY(i, src.getY(i) * dx - src.getX(i) * dz - mid);
+      }
+    }
+    out.setAttribute('uv', uv);
+  }
   geometry.dispose();
   return out;
 }
@@ -58,7 +87,7 @@ export function buildFieldPlan(
   const group = new THREE.Group();
   group.name = 'field-plan';
   const materials = new Map();
-  const material = (style, layer) => {
+  const material = (style, layer, id) => {
     const key = `${style}|${layer}`;
     if (!materials.has(key)) {
       const mat = new THREE.MeshStandardMaterial({
@@ -68,13 +97,23 @@ export function buildFieldPlan(
         // or the chalk. Offset grows with the camera distance, so avoid it.
         depthWrite: false,
       });
-      surfaces?.shade(mat, fieldSurface(park, style));
+      surfaces?.shade(mat, fieldSurface(park, style, id));
       materials.set(key, mat);
     }
     return materials.get(key);
   };
+  const diagonal = Math.SQRT1_2;
+  const axes = {
+    descending: [diagonal, -diagonal],
+    ascending: [diagonal, diagonal],
+    horizontal: [1, 0],
+    vertical: [0, 1],
+  };
   const add = (geometry, style, layer, id) => {
-    const mesh = new THREE.Mesh(onGround(geometry), material(style, layer));
+    const mesh = new THREE.Mesh(
+      onGround(geometry, park === 'garden' && axes[id]),
+      material(style, layer, id),
+    );
     mesh.name = id || '';
     mesh.renderOrder = -500 + layer;
     mesh.receiveShadow = shadows;
@@ -106,9 +145,13 @@ export function buildFieldPlan(
             );
         }
         if (style.stroke && style.stroke !== 'none') {
-          for (const sub of path.subPaths) {
-            const stroke = SVGLoader.pointsToStroke(sub.getPoints(CURVE_STEPS), style);
-            if (stroke) add(stroke, style.stroke, layer, path.userData.node?.id);
+          // Subpaths of the same SVG stroke share one material and depth.
+          const strokes = path.subPaths
+            .map((sub) => SVGLoader.pointsToStroke(sub.getPoints(CURVE_STEPS), style))
+            .filter(Boolean);
+          if (strokes.length) {
+            const geometry = strokes.length === 1 ? strokes[0] : mergeGeometries(strokes);
+            add(geometry, style.stroke, layer, path.userData.node?.id);
           }
         }
       });

@@ -24,6 +24,7 @@
 // the x-flipped world group.
 
 import * as THREE from 'three';
+import { gardenFountain, gardenHedge } from './garden.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
@@ -766,7 +767,7 @@ const face = (name) => new THREE.MeshStandardMaterial({ map: blockCanvas(BLOCK_F
 const BLOCK_LOOKS = {
   used: () => face('used'),
   brick: () => face('brick'),
-  note: () => { const blank = face('blank'), note = face('note'); return [blank, blank, blank, blank, note, note]; },
+  note: () => [face('blank'), face('note')],
 };
 
 
@@ -800,6 +801,11 @@ function buildBlock(spec, { shadows }) {
   const body = new THREE.Group();                       // the collision box stands on its origin
   body.position.y = 2;
   const cube = mesh(new THREE.BoxGeometry(4, 4, 4), look(hidden ? 'used' : spec.type), shadows);
+  // The four blank sides and the two printed faces each occupy one
+  // contiguous run in BoxGeometry, even when a mystery block changes.
+  cube.geometry.clearGroups();
+  cube.geometry.addGroup(0, 24, 0);
+  cube.geometry.addGroup(24, 12, 1);
   body.add(cube);
   let outline = null;
   if (hidden) {
@@ -844,7 +850,8 @@ function buildBlock(spec, { shadows }) {
   };
 }
 
-function buildFountain(spec, { glow }) {
+function buildFountain(spec, { gardenSurfaces }) {
+  if (gardenSurfaces) return gardenFountain(spec, gardenSurfaces);
   const g = new THREE.Group();
   const stone = mat('#c9c4cf');
   const rim = mesh(new THREE.TorusGeometry(spec.radius, 0.7, 6, 32), stone, false);
@@ -1143,7 +1150,8 @@ function buildWindmill(spec, { shadows }) {
 
 // Peach Garden's clipped hedges: a long low block of dark green, narrower at
 // the top. `heading` is the long side's direction, degrees from +x toward +z.
-function buildHedge(spec, { shadows, theme }) {
+function buildHedge(spec, { shadows, theme, gardenSurfaces }) {
+  if (gardenSurfaces) return { object: gardenHedge(spec, gardenSurfaces, shadows) };
   const [length, width, height] = spec.size;
   const geo = new THREE.BoxGeometry(length, height, width, 1, 1, 1);
   const pos = geo.getAttribute('position');
@@ -1208,11 +1216,11 @@ const BUILDERS = {
  * Build a park's hazards and set pieces.
  * Returns { group, glow, pulsing, animated, update(nowMs, playFrame), setEvents(events) }.
  */
-export function buildHazards(park, theme, { shadows = false, glowTexture = null } = {}) {
+export function buildHazards(park, theme, { shadows = false, glowTexture = null, gardenSurfaces } = {}) {
   const group = new THREE.Group();
   const glow = [], pulsing = [];
   const actors = new Map();
-  const ctx = { shadows, theme, glow, pulsing, glowTexture };
+  const ctx = { shadows, theme, glow, pulsing, glowTexture, gardenSurfaces };
   for (const spec of park?.hazards || []) {
     const build = BUILDERS[spec.kind];
     if (!build) continue;

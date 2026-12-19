@@ -23,7 +23,7 @@ LANDMARKS = [
 ]
 
 
-def read_field(file):
+def read_field(file, group_name="Group01"):
     # Only the editor's float32 POSITION accessors are needed. Skip the
     # embedded images and the scientific packages used for raster baking.
     with file.open("rb") as stream:
@@ -35,7 +35,7 @@ def read_field(file):
         if kind != b"BIN\0":
             raise ValueError(f"Missing binary buffer in {file}")
         start = stream.tell()
-        group = next(mesh for mesh in model["meshes"] if mesh["name"] == "Group01")
+        group = next(mesh for mesh in model["meshes"] if mesh["name"] == group_name)
         result = {}
         for i, prim in enumerate(group["primitives"]):
             acc = model["accessors"][prim["attributes"]["POSITION"]]

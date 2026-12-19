@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { buildIsland, coastalSky, floodlights } from './island.js';
+import { buildGarden, gardenFinish, onCastle } from './garden.js';
 import { buildMeadow, fruitTreePoint } from './meadow.js';
 import { fieldLettering } from './markings.js';
 import { createSurfaces, fieldSurface, structure } from './surfaces.js';
@@ -258,7 +259,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   const glow = [];
   const pulsing = [];
   const lights = [];
-  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars);
+  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars, theme.surface === 'garden');
   const request = new AbortController();
   const park = theme.surface;
 
@@ -322,6 +323,9 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   }
 
   const meadow = park === 'meadow' && plan && json.Plan.authored;
+  const garden = park === 'garden' && plan && json.Plan.authored;
+  const facade = { positions: [], colors: [], mow: [], finish: [], uvs: [] };
+  if (garden) moundColor = new THREE.Color(theme.infield.mound);
   const rails = [];
   const paper = {
     '#63a037': '#74c238', '#4a552c': '#5da13a',
@@ -341,6 +345,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
       if (edge.length === 2) rails.push(edge);
       return;
     }
+    if (garden && (key === 'water' || key === 'foulLine')) return; // detailed pool and foul markers
     const emissive = theme.emissive[key];
     if (emissive) {
       (emissivePositions[key] ||= []).push(...tri[0], ...tri[1], ...tri[2]);
@@ -350,7 +355,8 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     edge2.set(tri[2][0] - tri[0][0], tri[2][1] - tri[0][1], tri[2][2] - tri[0][2]);
     const normal = edge1.cross(edge2).normalize();
     const isGround = Math.abs(normal.y) > 0.5;
-    const bucket = isGround ? ground : walls;
+    const castle = garden && !PLAN_KEYS.has(key) && onCastle(tri);
+    const bucket = castle ? facade : isGround ? ground : walls;
     const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
     const uv = paint ? paint.uv(index) : [0, 0, 0, 0, 0, 0];
     const order = [0, 1, 2];
@@ -384,6 +390,10 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
       // The continuous beach replaces the game's isolated shoreline patches.
       // Leave their indices intact for the raster and collision views.
       return;
+    } else if (garden) {
+      const [ink, surface] = gardenFinish(tri, castle, key, c, normal);
+      c = new THREE.Color(ink);
+      finish = surface;
     } else if (plan) {
       finish = structure(park, key, Math.abs(normal.y), (tri[0][1]+tri[1][1]+tri[2][1])/3, c);
     }
@@ -436,6 +446,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     g.setAttribute('uv', new THREE.Float32BufferAttribute(bucket.uvs, 2));
     return g;
   };
+  const palace = garden ? buildGarden(group, toCreasedNormals(toGeometry(facade), Math.PI / 5), surfaces, shadows) : null;
   const groundGeo = toGeometry(ground);
   const up = new Float32Array(ground.positions.length);
   for (let i = 1; i < up.length; i += 3) up[i] = 1;
@@ -488,7 +499,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     hills.name = 'ridge';
     group.add(hills);
   }
-  if (backdrop.clouds && park !== 'island' && !meadow) {
+  if (backdrop.clouds && park !== 'island' && !meadow && !garden) {
     const clouds = buildClouds(backdrop.clouds);
     clouds.name = 'clouds';
     group.add(clouds);
@@ -554,13 +565,13 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     group.traverse(obj => { if (obj.isInstancedMesh) obj.dispose(); });
     for (const light of lights) light.shadow.dispose();
   }
-  return { group, base, village, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
+  return { group, base, village, palace, gardenSurfaces: garden ? surfaces : null, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
 }
 
 /** Point the scene's sky, fog, and key lights at a theme (stream view). */
 export function applyEnvironment(scene, hemi, sun, theme) {
   if (scene.background?.dispose) scene.background.dispose();
-  scene.background = ['island', 'meadow'].includes(theme.surface) ? coastalSky(!!theme.stars, theme.surface === 'meadow') : makeSkyTexture(theme);
+  scene.background = ['island', 'meadow', 'garden'].includes(theme.surface) ? coastalSky(!!theme.stars, theme.surface !== 'island') : makeSkyTexture(theme);
   scene.fog = new THREE.FogExp2(new THREE.Color(theme.fog), theme.fogDensity);
   hemi.color.set(theme.hemi.sky);
   hemi.groundColor.set(theme.hemi.ground);

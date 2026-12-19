@@ -91,7 +91,12 @@ function pose([eye, at, fov, zoom = 1], ortho) {
   updateLens();
   requestDraw();
 }
-$('shot').onchange = () => pose(shots[$('shot').value], $('shot').value.endsWith('plan'));
+$('shot').onchange = () => {
+  const name = $('shot').value;
+  // Peach's high royal box obscures home plate from the Yoshi camera.
+  const garden = $('park').value === '17' && name === 'Game view';
+  pose(garden ? [[0, 47, 54], [0, 8, -42], 55] : shots[name], name.endsWith('plan'));
+};
 $('fov').oninput = () => {
   camera.fov = Number($('fov').value);
   $('shot').value = 'Custom';
@@ -195,7 +200,10 @@ async function load() {
     $('park').disabled = false;
   }
 }
-$('park').onchange = load;
+$('park').onchange = () => {
+  if ($('shot').value === 'Game view') $('shot').onchange();
+  return load();
+};
 $('copy').onclick = async () => {
   const url = new URL(location.href);
   const view = [

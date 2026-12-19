@@ -1,4 +1,5 @@
 import { buildArchipelago, destinations, DETAIL_LIMIT, WORLD_DISTANCE } from './archipelago.js';
+import { positionPalace } from './garden.js';
 import { positionVillage } from './meadow.js';
 import { MathUtils } from 'three';
 import { HitRenderer } from './renderer.js';
@@ -154,6 +155,8 @@ function explore(time) {
       part.position.y = show ? -380 * MathUtils.smoothstep(d, 200, 390) : 0;
     }
   }
+  const palace = hr._stadiumBuild.palace;
+  if (palace) positionPalace(palace, d);
   const village = hr._stadiumBuild.village;
   if (village) positionVillage(village.tower, village.house, d);
   if (!show) return hr.camera;
@@ -216,7 +219,8 @@ async function load(arrive) {
   const data = await response.json();
   if (id !== seq) return;
   const preserve = hr && (look === 'studio' || distance() < 900);
-  const view = arrive ? cameras.World : preserve ? pose() : cameras.Draft;
+  const gameView = $('shot').value === 'Game view';
+  const view = arrive ? cameras.World : gameView ? gameCamera(name) : preserve ? pose() : cameras.Draft;
   for (const option of $('shot').options)
     if (['World', 'Region'].includes(option.value)) option.disabled = look !== 'studio';
   if (look !== 'studio' && ['World', 'Region'].includes($('shot').value)) $('shot').value = 'Draft';
@@ -319,11 +323,20 @@ $('viewport').addEventListener('click', (e) => {
   }
   if (closest) visit(closest);
 });
-$('park').value = initial;
+function gameCamera(name) {
+  return name === 'Peach Garden'
+    ? { position: [0, 47, -54], target: [0, 8, 42], fov: 55 }
+    : cameras['Game view'];
+}
+const params = new URLSearchParams(location.search);
+const park = params.get('park');
+$('park').value = stadiums.includes(park) ? park : initial;
+if (params.get('shot') === 'Game view') $('shot').value = 'Game view';
 for (const id of ['park', 'look', 'night', 'budget']) $(id).onchange = refresh;
 $('shot').onchange = () => {
   stop();
   if ($('shot').value === 'World') travel(true);
+  else if ($('shot').value === 'Game view') aim(gameCamera(hr.currentStadiumName));
   else aim(cameras[$('shot').value]);
 };
 $('light').oninput = $('motion').onchange = requestDraw;

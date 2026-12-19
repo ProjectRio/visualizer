@@ -100,7 +100,7 @@ export function buildInfield(
   // Render positions are measured from the visible field. Leave pyrio's
   // throw targets and the actual fair/foul test untouched.
   const meadow = theme.surface === 'meadow';
-  const measured = (meadow || theme.surface === 'island') && json.Plan?.authored && !paint && !classic;
+  const measured = (meadow || theme.surface === 'island' || theme.surface === 'garden') && json.Plan?.authored && !paint && !classic;
   const foulAz = measured ? null : computeFoulAz(json);
   const diamond = json.Diamond;
   const moundZ = diamond?.mound[2] ?? MOUND_Z;

@@ -42,9 +42,24 @@ const kinds = [
   'islandTurf',
   'paper',
   'cardboard',
+  'descending',
+  'ascending',
+  'horizontal',
+  'vertical',
+  'coping',
+  'shingles',
+  'boxwood',
+  'gardenWall',
+  'limestone',
+  'pool',
 ];
 
-export function fieldSurface(park, style) {
+export function fieldSurface(park, style, id) {
+  if (park === 'garden') {
+    if (['descending', 'ascending', 'horizontal', 'vertical', 'coping'].includes(id)) return id;
+    if (id === 'terraces') return 'stone';
+    if (id === 'chalk' || id === 'basin') return 'plain';
+  }
   const { r, g, b } = new THREE.Color(style);
   if (g > r && g > b) {
     if (park === 'garden' || park === 'palace') return 'lawn';
@@ -53,6 +68,7 @@ export function fieldSurface(park, style) {
     return park === 'island' ? 'islandTurf' : 'grass';
   }
   if (park === 'island' || park === 'meadow') return b > 0.65 ? 'plain' : 'islandClay';
+  if (park === 'garden') return 'islandClay';
   if (park === 'castle') return 'stone';
   if (park === 'palace') return 'sand';
   if (park === 'toy') return 'enamel';
@@ -75,7 +91,113 @@ export function structure(park, key, slope, height, color) {
   return park === 'toy' ? 'enamel' : 'plain';
 }
 
-const patterns = `
+// Only Peach Garden compiles these finishes. The paving axes correspond
+// to Group02's four stone textures. Keep each joint across the path.
+const gardenPatterns = `
+  if (kind == 18 || kind == 19 || kind == 3 || (kind>=24 && kind<=28)) {
+    // Soft shade at the foot of the gate and beside the boundary.
+    if (kind == 19) c *= .97+.22*grain(p*28.);
+    float wing = 1.-smoothstep(31.,42.,abs(p.x+.16*(90.-p.y)));
+    float shade = wing*smoothstep(63.,78.,p.y) + .34*smoothstep(49.,60.,abs(p.x));
+    c *= mix(vec3(1.),vec3(.55,.66,.82),min(1.,shade));
+  }
+  if (kind >= 24 && kind <= 27) {
+    float along = rioPanel.x/1.54;
+    float edge = abs(rioPanel.y);
+    float joint = seam(along,.032);
+    float bevel = seam(along-.061,.035);
+    // The two five-sided corner stones at home meet a straight and
+    // a diagonal path. Bevel the exposed sides, grout the two joins.
+    if (kind == 26 && p.y < 10.) {
+      vec2 v = vec2(abs(p.x),p.y);
+      float side = min(v.x-2.031, (v.y-v.x-3.47)*.707107);
+      edge = .8-min(side,dot(v,vec2(.38268,.92388))-7.953);
+      float join = min(9.361-v.y,(12.994-v.x-v.y)*.707107);
+      joint = 1.-smoothstep(.015,.075,join);
+      bevel = smoothstep(.05,.115,join)*(1.-smoothstep(.12,.18,join));
+    }
+    float rim = smoothstep(.55,.73,edge);
+    float pores = .16*grain(p*5.)+.15*grain(p*14.);
+    float slab = grain(vec2(floor(along),float(kind)));
+    vec3 stone = c*(.96+.092*slab+pores+.22*bevel-.62*joint);
+    vec3 side = mix(vec3(.14,.08,.05),vec3(.27,.34,.12),.52+grain(p*2.));
+    return mix(stone,side,rim*.90)*(1.+.18*seam(edge-.52,.038));
+  }
+  if (kind == 28 || kind == 32) {
+    vec2 v = vec2(abs(p.x),p.y);
+    vec2 center = v.x>18. ? vec2(30.4,-7.9) : vec2(0.,v.y<10. ? 0. : v.y<35. ? 17.835 : v.y<76. ? 60. : 90.);
+    float radius = v.x>18. ? 8.98 : v.y<10. ? 7.88 : v.y<35. ? 4.77 : v.y<76. ? 13.58 : 11.36;
+    float arc = atan(v.y-center.y,v.x-center.x);
+    float r = length(v-center);
+    float u = arc*floor(radius*1.6)/3.14159;
+    float d = abs(r-radius);
+    if (kind==32) {
+      u = arc*10./3.14159+.5;
+      d = abs(r*cos((fract(u)-.5)*.314159)-8.25);
+    }
+    float lip = smoothstep(.29,.57,d);
+    float joint = seam(u,.019);
+    float ridge = .25*seam(d-.282,.06)-.23*seam(d-.185,.053);
+    return c*(.96-.46*lip+ridge-.38*joint+.12*grain(v*4.)+.10*grain(v*12.));
+  }
+  if (kind == 29) {
+    vec2 uv = vec2(rioPanel.x/1.96,rioP.y/.72);
+    float tile = seam(uv.x+.5*mod(floor(uv.y),2.),.022);
+    return c*(1.+.16*grain(floor(uv))-.19*tile-.26*seam(uv.y,.06)+.14*seam(uv.y-.14,.04));
+  }
+  if (kind == 30) {
+    // Broad washes of colour follow the clipped faces. Fade the painted
+    // leaves away before they become dots in the full-field view.
+    vec2 uv = rioPanel;
+    float sun = smoothstep(.02,1.55,rioP.y);
+    vec3 green = c * mix(vec3(.64,.79,.92),vec3(1.48,1.31,.98),sun)
+                   * (1.+.32*grain(uv*1.48));
+    vec2 tile = uv*vec2(1.4,1.92);
+    float width = max(fwidth(tile.x),fwidth(tile.y));
+    float detail = 1.-smoothstep(.07,.30,width);
+    tile.x += .5*mod(floor(tile.y),2.);
+    vec2 cell = floor(tile);
+    float pick = grain(cell+.5);
+    vec2 q = fract(tile)-.5-vec2(.42*grain(cell+9.5),.42*grain(cell+17.5));
+    vec2 leaf = vec2(abs(q.x)-.14, q.y);
+    leaf.y -= .87*leaf.x;
+    float d = length(leaf*vec2(1.28,1.));
+    float shape = 1.-smoothstep(.11-width,.17+width,d);
+    green *= 1.+shape*(.18+.46*pick)*detail;
+    // Occasional small, four-petal blossoms above a pair of leaves.
+    vec2 petal = abs(q-vec2(0.,.105));
+    float r = length(petal-vec2(.054,.074));
+    float bloom = step(.421,pick)*(1.-smoothstep(.062-width,.098+width,r));
+    return mix(green,vec3(1.,.42,.46),bloom*detail);
+  }
+  if (kind == 31) {
+    float y = rioP.y;
+    vec2 uv = rioPanel/vec2(1.92,.81);
+    float brick = max(seam(uv.y,.043),seam(uv.x+.5*mod(floor(uv.y),2.),.025));
+    float post = seam(rioPanel.x/8.,.094);
+    float border = max(step(y,1.),step(5.98,y));
+    vec3 wall = mix(c,vec3(.86,.83,.76),max(post,border));
+    return wall*(1.-.33*brick+.14*grain(floor(uv))+.11*seam(uv.y-.12,.054));
+  }
+  if (kind == 33) {
+    vec2 q = p-vec2(0.,60.);
+    float r=length(q);
+    // The game scrolls a noise field through the water every third frame.
+    vec2 drift = vec2(.0, floor(20.*t));
+    float warp = grain(q*4.-drift);
+    float glint = grain(q*6.+vec2(1.7*warp,.35*t));
+    float wake = sin(r*6.-t*3.+warp*2.)*(1.-smoothstep(.16,.62,fwidth(r)));
+    float deep = smoothstep(.6,5.,r);
+    vec3 water = mix(vec3(.009,.078,.115),c,deep);
+    water *= 1.+.092*wake+.22*warp+.32*glint;
+    // Small pool of disturbed water at the foot of the nozzle.
+    water += vec3(.026,.068,.091)*(1.-smoothstep(1.,1.28,r+.14*warp));
+    water += vec3(.055,.21,.24)*smoothstep(.32,.57,glint+.23*warp);
+    return mix(water,vec3(.036,.225,.318),smoothstep(6.92,7.42,r));
+  }
+`;
+
+const patterns = (garden) => `
 uniform sampler2D rioNoise;
 uniform float rioTime;
 uniform bool rioNight;
@@ -95,6 +217,7 @@ vec3 finishSurface(vec3 c) {
   float t = rioTime;
   int kind = int(rioKind + .5);
   if (kind == 0) return c;
+  ${garden ? gardenPatterns : ''}
   if (kind == 22 || kind == 23) {
     if (kind == 23) {
       // A narrow kraft edge around each cut panel and a pale folded lip.
@@ -243,13 +366,14 @@ vec3 finishSurface(vec3 c) {
 }
 `;
 
-export function createSurfaces(islandNight = false) {
+export function createSurfaces(islandNight = false, garden = false) {
   const time = { value: 0 };
   const tile = noiseTile();
+  const shaderPatterns = patterns(garden);
   function shade(material, kind) {
     // A constant attribute for a vector layer, per-triangle data for the bowl.
     const mode = kind ? kinds.indexOf(kind) : -1;
-    material.customProgramCacheKey = () => 'rio-surface-' + mode;
+    material.customProgramCacheKey = () => 'rio-surface-' + mode + (garden ? '-garden' : '');
     material.onBeforeCompile = (shader) => {
       shader.uniforms.rioNoise = { value: tile };
       shader.uniforms.rioTime = time;
@@ -271,11 +395,11 @@ export function createSurfaces(islandNight = false) {
         #include <begin_vertex>
         rioP = (modelMatrix * vec4(position,1.)).xyz;
         rioKind = ${mode < 0 ? 'finish' : mode.toFixed(1)};
-        rioPanel = ${mode < 0 || kind === 'cardboard' ? 'uv' : 'rioP.xz'};
+        rioPanel = ${mode < 0 || kind === 'cardboard' || kind === 'boxwood' || (mode >= 24 && mode <= 27) ? 'uv' : 'rioP.xz'};
       `,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + patterns)
+        .replace('#include <common>', '#include <common>\n' + shaderPatterns)
         .replace(
           '#include <color_fragment>',
           '#include <color_fragment>\ndiffuseColor.rgb = finishSurface(diffuseColor.rgb);',

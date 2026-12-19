@@ -3,28 +3,8 @@
 export function landmarks({ block, cone, dome, anchor }) {
   const ivory = '#fff2ca',
     gold = '#ffc039',
-    pink = '#ef496b',
     slate = '#414368',
     ruby = '#b52c35';
-  const tower = (x, z, r, h, c, roof) => {
-    cone(x, 0, z, r, 1, h, c);
-    cone(x, h - 0.17, z, r * 1.14, 1, 0.18, ivory);
-    cone(x, h, z, r * 1.36, 0, r * 2.6, roof);
-    cone(x, h + r * 2.6 - 0.08, z, 0.064, 1, 0.43, gold, 5);
-    block(x + 0.17, h + r * 2.6 + 0.24, z, 0.35, 0.2, 0.055, roof);
-    block(x, h - 0.47, z + r, 0.17, 0.33, 0.055, slate);
-  };
-  anchor('Peach Garden');
-  block(0, 0.83, -2.03, 3.32, 1.66, 0.82, '#ffe5d1');
-  block(0, 1.61, -2.03, 3.44, 0.18, 0.95, pink);
-  for (const i of [-1, 1]) {
-    tower(i * 1.54, -1.84, 0.35, 1.8, ivory, pink);
-    tower(i * 0.81, -2.24, 0.31, 2.11, '#ffdcc5', pink);
-    for (const j of [0.55, 1.1]) block(i * j, 1.21, -1.59, 0.19, 0.41, 0.06, slate);
-  }
-  tower(0, -2.03, 0.6, 2.55, '#fff6dd', pink);
-  block(0, 0.77, -1.44, 0.52, 1.25, 0.09, '#943155');
-  dome(0, 1.46, -1.38, 0.26, 0.26, gold);
 
   anchor('DK Jungle');
   const peak = -3.32;
