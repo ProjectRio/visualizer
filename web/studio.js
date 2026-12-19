@@ -1,4 +1,5 @@
-import { buildArchipelago, destinations, detailLimit, WORLD_DISTANCE } from './archipelago.js';
+import { buildArchipelago, destinations, DETAIL_LIMIT, WORLD_DISTANCE } from './archipelago.js';
+import { positionVillage } from './meadow.js';
 import { MathUtils } from 'three';
 import { HitRenderer } from './renderer.js';
 import { RENDER_CAMERA } from './stadium.js';
@@ -7,6 +8,8 @@ import { hasNight, getTheme } from './themes.js';
 const $ = (id) => document.getElementById(id);
 const cameras = {
   Draft: RENDER_CAMERA,
+  // Reference viewer camera, converted from the editor to Rio world axes.
+  'Game view': { position: [-20.14, 28.78, -59.16], target: [2.05, 0, 45.78], fov: 37.22 },
   Coast: { position: [140, 168, -260], target: [0, 6, 32], fov: 52 },
   Region: { position: [0, 795, -445], target: [0, 0, 42], fov: 44 },
   World: { position: [0, 0, 42 - WORLD_DISTANCE], target: [0, 0, 42], fov: 44 },
@@ -101,7 +104,8 @@ function explore(time) {
   hr.controls.enableRotate = hr.controls.enablePan = !hr.explore || d < 1150;
   const enabled = hr.explore && destinations[active];
   const mario = active === 'Mario Stadium';
-  const wide = enabled && (mario || d > 175);
+  const island = mario || active === 'Yoshi Park';
+  const wide = enabled && (island || d > 175);
   $('world').disabled = !enabled;
   const label = d > 1450 ? 'Back to field' : 'World map';
   if ($('world').textContent !== label) $('world').textContent = label;
@@ -135,16 +139,26 @@ function explore(time) {
     if (part.name === 'horizon') {
       // Keep the cached shadow receiver under the stands when the
       // continuous world beach replaces the original horizon material.
-      if (mario) {
+      if (active === 'Yoshi Park') {
+        part.visible = !show;
+      } else if (mario) {
         part.material.visible = !show;
         part.position.y = show ? -0.6 : -3;
-      } else part.visible = !show || d < (active === 'Toy Field' ? 342 : 770);
+      } else {
+        part.visible = !show || d < 390;
+        part.position.y = theme.horizonY - (show ? 120 * MathUtils.smoothstep(d, 180, 390) : 0);
+      }
     }
-    if (part.name === 'ridge' || part.name === 'clouds') part.visible = !show || d < 560;
+    if (part.name === 'ridge' || part.name === 'clouds') {
+      part.visible = !show || (!island && d < 390);
+      part.position.y = show ? -380 * MathUtils.smoothstep(d, 200, 390) : 0;
+    }
   }
+  const village = hr._stadiumBuild.village;
+  if (village) positionVillage(village.tower, village.house, d);
   if (!show) return hr.camera;
   hr.scene.fog.density = theme.fogDensity * Math.min(1, 190 / d);
-  hr.world.visible = d < detailLimit(active) || !map.ready;
+  hr.world.visible = d < DETAIL_LIMIT || !map.ready;
   const camera = map.update({
     source: hr.camera,
     focus: hr.controls.target,
@@ -184,6 +198,7 @@ function draw(now) {
   hr.renderer.toneMappingExposure =
     Number($('light').value) * (getTheme($('park').value, $('night').checked).exposure ?? 1);
   hr._renderFrame(t, moving && hr.world.visible, camera);
+  if (map?.group.visible) map.composite(hr.renderer, hr.currentStadiumName, distance());
   hr._lastFrame = now;
   const { calls, triangles } = hr.renderer.info.render;
   $('stats').value = calls + ' draws · ' + triangles.toLocaleString() + ' triangles';
@@ -283,15 +298,26 @@ $('viewport').addEventListener('click', (e) => {
   )
     return;
   const rect = $('viewport').getBoundingClientRect();
-  for (const [name, button] of places) {
+  // Include the landmark rising above each diamond. Measure to the
+  // segment from the field centre to the label tip in screen pixels.
+  let closest;
+  let best = Math.max(16, (Math.min(rect.height, rect.width / 1.24) * 210) / distance());
+  for (const name of places.keys()) {
     const p = map.project(name);
     const dx = e.clientX - rect.x - ((p.x + 1) * rect.width) / 2;
     const dy = e.clientY - rect.y - ((1 - p.y) * rect.height) / 2;
-    if (Math.hypot(dx, dy) < Math.max(15, (rect.height * 165) / distance())) {
-      visit(name);
-      break;
+    const { x, y } = p;
+    const tip = map.project(name, true);
+    const u = ((tip.x - x) * rect.width) / 2,
+      v = ((y - tip.y) * rect.height) / 2;
+    const t = MathUtils.clamp((dx * u + dy * v) / Math.max(1, u * u + v * v), 0, 1);
+    const gap = Math.hypot(dx - t * u, dy - t * v);
+    if (gap < best) {
+      closest = name;
+      best = gap;
     }
   }
+  if (closest) visit(closest);
 });
 $('park').value = initial;
 for (const id of ['park', 'look', 'night', 'budget']) $(id).onchange = refresh;

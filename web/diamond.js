@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { meadowBases } from './meadow.js';
 import { MOUND_Z } from './stadium.js';
 
 // Fair/foul boundary azimuth per side, measured from the collision mesh:
@@ -98,7 +99,8 @@ export function buildInfield(
 ) {
   // Render positions are measured from the visible field. Leave pyrio's
   // throw targets and the actual fair/foul test untouched.
-  const measured = theme.surface === 'island' && json.Plan?.authored && !paint && !classic;
+  const meadow = theme.surface === 'meadow';
+  const measured = (meadow || theme.surface === 'island') && json.Plan?.authored && !paint && !classic;
   const foulAz = measured ? null : computeFoulAz(json);
   const diamond = json.Diamond;
   const moundZ = diamond?.mound[2] ?? MOUND_Z;
@@ -126,17 +128,20 @@ export function buildInfield(
   group.add(rubber);
 
   // 1B/2B/3B; corners face the basepaths
-  const BASES = measured
-    ? [
-        [18.8, 19.456],
-        [-0.006, 38.795],
-        [-18.805, 19.456],
-      ]
-    : (diamond?.bases.slice(1).map(([x, , z]) => [x, z]) ?? [
-        [18.95, 19.4],
-        [0.1, 39],
-        [-18.95, 19.4],
-      ]);
+  const BASES =
+    measured && meadow
+      ? meadowBases
+      : measured
+        ? [
+            [18.8, 19.456],
+            [-0.006, 38.795],
+            [-18.805, 19.456],
+          ]
+        : (diamond?.bases.slice(1).map(([x, , z]) => [x, z]) ?? [
+            [18.95, 19.4],
+            [0.1, 39],
+            [-18.95, 19.4],
+          ]);
   for (const [x, z] of BASES) {
     const base = new THREE.Mesh(
       measured ? new THREE.BoxGeometry(0.96, 0.18, 0.96) : new THREE.BoxGeometry(1.15, 0.12, 1.15),

@@ -641,9 +641,9 @@ function buildPiranha(spec, { shadows }) {
   stem.position.y = 1.7;
   const head = new THREE.Group();
   head.position.y = 3.5;
-  const red = mat('#d8362e');
-  const upper = mesh(new THREE.SphereGeometry(1.45, 14, 10, 0, TAU, 0, Math.PI / 2), red, shadows);
-  const lower = mesh(new THREE.SphereGeometry(1.45, 14, 10, 0, TAU, Math.PI / 2, Math.PI / 2), red, shadows);
+  const cap = mat('#30bf48');
+  const upper = mesh(new THREE.SphereGeometry(1.45, 14, 10, 0, TAU, 0, Math.PI / 2), cap, shadows);
+  const lower = mesh(new THREE.SphereGeometry(1.45, 14, 10, 0, TAU, Math.PI / 2, Math.PI / 2), cap, shadows);
   const lipMat = glowMat('#f6f4ec');
   const lipU = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.2, 6, 18), lipMat);
   const lipL = lipU.clone();
@@ -664,6 +664,7 @@ function buildPiranha(spec, { shadows }) {
     leaf.rotation.z = -sx * 1.25;
     g.add(leaf);
   }
+  batchParts(g, [...g.children]);
   g.add(stem, head);
   g.position.set(...spec.pos);
   const full = spec.scale, rest = 0.2;
@@ -1080,6 +1081,7 @@ function buildWallPanel(spec) {
 // them by a model animation whose speed is not in the decomp: an estimate).
 function buildWindmill(spec, { shadows }) {
   const g = new THREE.Group();
+  g.name = 'mill-sails';
   const wheel = new THREE.Group();
   // the lattice: cream slats with the gaps and the frame in wood
   const c = document.createElement('canvas');
@@ -1104,8 +1106,8 @@ function buildWindmill(spec, { shadows }) {
   const pale = mat('#e2e0d2');
   const [w0, w1] = spec.width;
   const length = spec.radius - spec.inner;
+  const sheets = [], spars = [], roots = [];
   for (let i = 0; i < 4; i++) {
-    const arm = new THREE.Group();
     // the sail: a tapered sheet, wider at the tip, hung to one side of its spar
     const sheet = new THREE.BufferGeometry();
     sheet.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -1119,10 +1121,13 @@ function buildWindmill(spec, { shadows }) {
     spar.position.set(0, spec.inner + length / 2, 0.25);
     const root = mesh(new THREE.BoxGeometry(0.7, spec.inner, 0.5), pale, shadows);
     root.position.set(0, spec.inner / 2, 0.2);
-    arm.add(sail, spar, root);
-    arm.rotation.z = (i * Math.PI) / 2;
-    wheel.add(arm);
+    const turn = new THREE.Matrix4().makeRotationZ((i * Math.PI) / 2);
+    for (const part of [sail, spar, root]) part.applyMatrix4(turn);
+    sheets.push(sail);
+    spars.push(spar);
+    roots.push(root);
   }
+  for (const parts of [sheets, spars, roots]) batchParts(wheel, parts);
   const hub = mesh(new THREE.BoxGeometry(1.5, 1.5, 1.2), mat('#d2a25c'), shadows);
   const axle = mesh(new THREE.CylinderGeometry(0.5, 0.5, 6.5, 8).rotateX(Math.PI / 2), wood, shadows);
   axle.position.z = 3.4;                               // runs back into the tower
@@ -1132,7 +1137,7 @@ function buildWindmill(spec, { shadows }) {
   g.lookAt(new THREE.Vector3(...spec.pos).add(new THREE.Vector3(...spec.axis)));   // local +z down the axle
   return {
     object: g,
-    idle: (t) => { wheel.rotation.z = t * (spec.turn ?? 0.5); },
+    idle: (t) => { wheel.rotation.z = .61 + t * (spec.turn ?? 0.5); },
   };
 }
 

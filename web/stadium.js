@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { buildIsland, coastalSky, floodlights } from './island.js';
+import { buildMeadow, fruitTreePoint } from './meadow.js';
 import { fieldLettering } from './markings.js';
 import { createSurfaces, fieldSurface, structure } from './surfaces.js';
 import { buildFieldPlan } from './fieldplan.js';
@@ -320,6 +321,14 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     if (letters) group.add(letters);
   }
 
+  const meadow = park === 'meadow' && plan && json.Plan.authored;
+  const rails = [];
+  const paper = {
+    '#63a037': '#74c238', '#4a552c': '#5da13a',
+    '#2e6d35': '#237e40', '#c34335': '#e14e34', '#95572b': '#d88338',
+    '#c2ba1f': '#dada28', '#787349': '#c5914f',
+  };
+  if (meadow) moundColor = new THREE.Color('#dab57a');
   let index = -1;
   forEachTriangle(json, (pa, pb, pc, collisionType) => {
     index++;
@@ -327,6 +336,11 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     const tri = [pa, pb, pc].map(p => [p.Point.X, -p.Point.Y, p.Point.Z]); // y-down → y-up
     const key = COLLISION_TYPE_KEYS[collisionType & 0x0f];
     if (hideKeys.has(key)) return;
+    if (meadow && (key === 'back' || key === 'wall')) {
+      const edge = tri.filter(p => Math.abs(p[1]) < .02);
+      if (edge.length === 2) rails.push(edge);
+      return;
+    }
     const emissive = theme.emissive[key];
     if (emissive) {
       (emissivePositions[key] ||= []).push(...tri[0], ...tri[1], ...tri[2]);
@@ -373,6 +387,29 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     } else if (plan) {
       finish = structure(park, key, Math.abs(normal.y), (tri[0][1]+tri[1][1]+tri[2][1])/3, c);
     }
+    if (meadow && key === 'oob') {
+      // Replace the solid undersides and proxy architecture. Retain the
+      // folded trees and fruit sign. The collision data stays intact.
+      const tree = cx > 12 && cx < 80 && cz > 99 && tri.every(p => p[2] < 143);
+      const sign = cx > -25 && cx < -5 && cz > 112 && cz < 116;
+      if (!tree && !sign) return;
+      if (tri.every(p => p[1] < 6) && isGround) return;
+      if (tree) {
+        for (const p of tri) if (p[1] < 5) p[1] = -.28;
+        const ink = paper[flat?.palette[flat.index[index]]];
+        // Card edges have paired vertices across the sheet's thickness.
+        const edge = tri.some(([x,y,z], k) => {
+          const [u,v,w] = tri[(k+1)%3];
+          return Math.hypot(x-u,y-v,z-w) < 1.06;
+        });
+        c = new THREE.Color(edge ? '#f6d787' : ink || '#d7953f');
+      } else {
+        for (const p of tri) [p[0], p[1], p[2]] = fruitTreePoint(...p);
+        c = c.clone().multiplyScalar(1.55);
+      }
+      finish = 'paper';
+    }
+    if (meadow && key === 'foulLine') c = new THREE.Color('#d4af75');
     // Continuous horizontal distance along each facade. Adjacent triangles
     // can be wound either way, so orient the tangent consistently.
     const tangent = new THREE.Vector2(normal.z, -normal.x).normalize();
@@ -389,6 +426,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     }
   });
 
+  const village = meadow ? buildMeadow(group, surfaces, shadows, rails, explore) : null;
   const toGeometry = (bucket) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
@@ -445,12 +483,12 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     pulsing.push(horizonMat);
     glow.push(horizon);
   }
-  for (const ridge of backdrop.ridges || []) {
+  for (const ridge of meadow ? [] : backdrop.ridges || []) {
     const hills = buildRidge(ridge, glow, pulsing);
     hills.name = 'ridge';
     group.add(hills);
   }
-  if (backdrop.clouds && park !== 'island') {
+  if (backdrop.clouds && park !== 'island' && !meadow) {
     const clouds = buildClouds(backdrop.clouds);
     clouds.name = 'clouds';
     group.add(clouds);
@@ -516,13 +554,13 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     group.traverse(obj => { if (obj.isInstancedMesh) obj.dispose(); });
     for (const light of lights) light.shadow.dispose();
   }
-  return { group, base, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
+  return { group, base, village, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
 }
 
 /** Point the scene's sky, fog, and key lights at a theme (stream view). */
 export function applyEnvironment(scene, hemi, sun, theme) {
   if (scene.background?.dispose) scene.background.dispose();
-  scene.background = theme.surface === 'island' ? coastalSky(!!theme.stars) : makeSkyTexture(theme);
+  scene.background = ['island', 'meadow'].includes(theme.surface) ? coastalSky(!!theme.stars, theme.surface === 'meadow') : makeSkyTexture(theme);
   scene.fog = new THREE.FogExp2(new THREE.Color(theme.fog), theme.fogDensity);
   hemi.color.set(theme.hemi.sky);
   hemi.groundColor.set(theme.hemi.ground);

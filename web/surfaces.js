@@ -40,6 +40,8 @@ const kinds = [
   'islandClay',
   'roundel',
   'islandTurf',
+  'paper',
+  'cardboard',
 ];
 
 export function fieldSurface(park, style) {
@@ -50,7 +52,7 @@ export function fieldSurface(park, style) {
     if (park === 'meadow') return 'meadow';
     return park === 'island' ? 'islandTurf' : 'grass';
   }
-  if (park === 'island') return b > 0.65 ? 'plain' : 'islandClay';
+  if (park === 'island' || park === 'meadow') return b > 0.65 ? 'plain' : 'islandClay';
   if (park === 'castle') return 'stone';
   if (park === 'palace') return 'sand';
   if (park === 'toy') return 'enamel';
@@ -93,6 +95,20 @@ vec3 finishSurface(vec3 c) {
   float t = rioTime;
   int kind = int(rioKind + .5);
   if (kind == 0) return c;
+  if (kind == 22 || kind == 23) {
+    if (kind == 23) {
+      // A narrow kraft edge around each cut panel and a pale folded lip.
+      // The screen-space filter softens the seams as the park recedes.
+      float edge = max(seam(rioPanel.x,.033),seam(rioPanel.y,.016));
+      float fold = max(seam(rioPanel.x-.059,.019),seam(rioPanel.y+.036,.012));
+      c *= mix(vec3(1.),vec3(.55,.47,.35),edge) * (1. + .14*fold);
+    }
+    // Fine channels on the folded card and painted boards. Fade before aliasing.
+    float fold = (rioP.x + rioP.z*.36 + rioP.y*.18)*3.;
+    float rib = cos(fold*6.283185)*(1.-smoothstep(.16,.48,fwidth(fold)));
+    float pulp = grain((rioP.xy+rioP.z*.37)*2.1);
+    return c*(1.16+.091*rib+.09*pulp);
+  }
   if (kind == 16) {
     // The three recessed score windows on the existing centre-field board.
     vec2 uv = (rioP.xy - vec2(9.08,10.2)) / vec2(14.4,8.4);
@@ -215,16 +231,9 @@ vec3 finishSurface(vec3 c) {
   } else if (kind == 18) {
     c *= 1. + detail;
   } else if (kind == 15) {
-    c *= 1. + detail + .1*grain(p*.18);
-    // Small scattered flower heads in the outfield turf.
-    vec2 cell = floor(p/6.);
-    float seed = grain(cell+.5);
-    vec2 center = cell*6.+3.+vec2(seed,grain(13.+cell+.5))*4.;
-    float radius = length(p-center);
-    if (seed > .04 && p.y > 12. && radius < .48) {
-      vec3 petal = seed > .28 ? vec3(1.,.39,.5) : vec3(1.,.93,.68);
-      c = mix(c,petal,1.-smoothstep(.23,.46,radius));
-    }
+    // Mottled, continuous meadow under the diamond and the cut-grass motif.
+    float sun = 1.22 - .37 * smoothstep(18.,78.,length(p-vec2(0.,24.)));
+    c *= sun + .63*detail + .11*grain(p*.18);
   } else if (kind == 7) {
     c *= 1. + detail*.64 + .032*sin(p.y*3.+sin(p.x*.5));
   } else {
@@ -262,7 +271,7 @@ export function createSurfaces(islandNight = false) {
         #include <begin_vertex>
         rioP = (modelMatrix * vec4(position,1.)).xyz;
         rioKind = ${mode < 0 ? 'finish' : mode.toFixed(1)};
-        rioPanel = ${mode < 0 ? 'uv' : 'rioP.xz'};
+        rioPanel = ${mode < 0 || kind === 'cardboard' ? 'uv' : 'rioP.xz'};
       `,
         );
       shader.fragmentShader = shader.fragmentShader

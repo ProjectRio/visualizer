@@ -85,7 +85,7 @@ try {
   await page.selectOption('#shot', 'Plate');
   await page.uncheck('#motion');
   await page.selectOption('#shot', 'Draft');
-  for (const stadium of ['Mario Stadium', 'Bowser Castle']) {
+  for (const stadium of ['Mario Stadium', 'Bowser Castle', 'Yoshi Park']) {
     const idle = await page.evaluate(async (stadium) => {
       const { HitRenderer } = await import('./renderer.js');
       const vp = document.createElement('div');

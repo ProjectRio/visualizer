@@ -73,8 +73,9 @@ export function buildFieldPlan(
     }
     return materials.get(key);
   };
-  const add = (geometry, style, layer) => {
+  const add = (geometry, style, layer, id) => {
     const mesh = new THREE.Mesh(onGround(geometry), material(style, layer));
+    mesh.name = id || '';
     mesh.renderOrder = -500 + layer;
     mesh.receiveShadow = shadows;
     group.add(mesh);
@@ -96,12 +97,18 @@ export function buildFieldPlan(
         const style = path.userData.style;
         if (style.fill && style.fill !== 'none') {
           const shapes = Number(THREE.REVISION) >= 185 ? path.toShapes() : SVGLoader.createShapes(path);
-          if (shapes.length) add(new THREE.ShapeGeometry(shapes, CURVE_STEPS), style.fill, layer);
+          if (shapes.length)
+            add(
+              new THREE.ShapeGeometry(shapes, park === 'meadow' ? 10 : CURVE_STEPS),
+              style.fill,
+              layer,
+              path.userData.node?.id,
+            );
         }
         if (style.stroke && style.stroke !== 'none') {
           for (const sub of path.subPaths) {
             const stroke = SVGLoader.pointsToStroke(sub.getPoints(CURVE_STEPS), style);
-            if (stroke) add(stroke, style.stroke, layer);
+            if (stroke) add(stroke, style.stroke, layer, path.userData.node?.id);
           }
         }
       });

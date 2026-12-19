@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 // Static panoramic sky. Draw it once per park build, so moving the camera
 // reveals different cloud banks without a cloud mesh or per-frame noise.
-export function coastalSky(night) {
+export function coastalSky(night, meadow = false) {
   const canvas = document.createElement('canvas');
   const width = (canvas.width = 1536);
   const height = (canvas.height = width / 2);
@@ -23,9 +23,9 @@ export function coastalSky(night) {
         [0, '#1156ae'],
         [0.3, '#3496eb'],
         [0.43, '#75caf6'],
-        [0.499, '#deffff'],
-        [0.5, '#6cbfe0'],
-        [0.515, '#3793cc'],
+        [0.499, meadow ? '#a4ddff' : '#deffff'],
+        [0.5, meadow ? '#a5dfff' : '#6cbfe0'],
+        [0.515, meadow ? '#afe4ff' : '#3793cc'],
       ];
   for (const [at, ink] of stops) sky.addColorStop(at, ink);
   ctx.fillStyle = sky;
@@ -44,7 +44,7 @@ export function coastalSky(night) {
     const count = row ? 10 : 19;
     for (let k = 0; k < count; k++) {
       const x = ((k + random()) * width) / count;
-      const y = height * 0.5 - (row ? 30 + random() * 54 : 5 + random() * 11);
+      const y = height * (meadow ? .52 : .5) - (row ? 30 + random() * 54 : 5 + random() * 11);
       const size = (row ? 12 : 18) + random() * 19;
       ctx.globalAlpha = night ? 0.16 : row ? 0.88 : 0.76;
       const grad = ctx.createLinearGradient(0, y - size * 1.35, 0, y + size * 0.12);

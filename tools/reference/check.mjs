@@ -47,6 +47,22 @@ try {
       });
       return points.filter(([r, g, b]) => g > r && g > b && g > 95).length;
     }
+    // Sweep the narrow edges as well as the centre of each grass strip.
+    let darkEdges = 0;
+    for (const [x, z, r] of [
+      [0, 0, 5.8],
+      [18.8, 19.44, 5],
+      [-18.8, 19.44, 5],
+      [0, 38.78, 5],
+    ]) {
+      for (let i = 0; i < 720; i++) {
+        const a = (i * Math.PI) / 360;
+        for (let j = -14; j <= 14; j++) {
+          const radius = r + j * 0.05;
+          if (Math.max(...sample(x + radius * Math.cos(a), z + radius * Math.sin(a))) < 55) darkEdges++;
+        }
+      }
+    }
     let black = 0;
     for (let z = -5; z < 87; z += 0.25)
       for (let x = -35; x < 35; x += 0.25) {
@@ -57,6 +73,7 @@ try {
       green: [ring(0, 0, 5.8), ring(18.8, 19.44, 5), ring(-18.8, 19.44, 5), ring(0, 38.78, 5)],
       orange: Array.from(sample(4.85, 17.83)),
       black,
+      darkEdges,
     };
   }, png.toString('base64'));
   assert.deepEqual(field.size, [2449, 1884]);
@@ -65,6 +82,7 @@ try {
     JSON.stringify(field),
   );
   assert(field.orange[0] > 195 && field.orange[1] < 185, JSON.stringify(field));
+  assert.equal(field.darkEdges, 0);
   assert(field.black < 20, JSON.stringify(field));
   console.log('Yoshi Park', field);
   await page.selectOption('#shot', 'Game view');

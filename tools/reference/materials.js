@@ -3,9 +3,16 @@ import * as T from 'three';
 // Retain the editor's baked vertex lighting, sampler settings and GX layer
 // metadata. A global per-mesh depth offset exposes the underside of the field.
 export function prepare(root, entry, kind, url) {
+  let restored = 0;
   root.traverse((mesh) => {
     if (!mesh.isMesh) return;
     const src = mesh.material;
+    if (src.userData.maskedLayer) {
+      if (src.alphaMap?.channel !== 0 || src.map?.channel !== 1 || !mesh.geometry.hasAttribute('uv1')) {
+        throw Error('Missing independent mask UVs. Update MSSB-Editor and restart the reference server.');
+      }
+      restored++;
+    }
     const { decal = 0, blend, dim } = src.userData;
     const mario = entry === 8 || entry === 9;
     const waves = url === '/model/21/2.glb';
@@ -81,4 +88,8 @@ export function prepare(root, entry, kind, url) {
       };
     }
   });
+  // Group01 carries the emblem and mound. Group03 has seven raised rim sections.
+  if (entry === 15 && kind === 'park' && restored < 10) {
+    throw Error('Incomplete Yoshi Park masks. Restart with the corrected MSSB-Editor exporter.');
+  }
 }

@@ -77,10 +77,10 @@ def main():
     parser.add_argument("--port", type=int, default=5278)
     args = parser.parse_args()
     sys.path.insert(0, str(args.editor.resolve()))
-    # Use the same GLTF loader plugin as the editor when present.
     layers = args.editor / "frontend/src/lib/maskedLayers.js"
-    if layers.is_file():
-        FILES["/maskedLayers.js"] = layers
+    if not layers.is_file():
+        parser.error("MSSB-Editor with independent mask UVs is required (LittleCoaks/MSSB-Editor#2).")
+    FILES["/maskedLayers.js"] = layers
     from zzzzdat import stadiums
     from zzzzdat.store import Store
 
@@ -93,10 +93,7 @@ def main():
             path = urlsplit(self.path).path
             if self.headers.get("Host") not in (f"127.0.0.1:{args.port}", f"localhost:{args.port}"):
                 return self.send_error(403)
-            if path == "/maskedLayers.js" and path not in FILES:
-                body = b"export const restoreMaskedLayers = () => {}"
-                mime = "text/javascript"
-            elif path in FILES:
+            if path in FILES:
                 body = FILES[path].read_bytes()
                 mime = "text/html" if path == "/" else "text/javascript"
             elif path == "/parks":

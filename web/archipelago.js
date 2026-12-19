@@ -1,6 +1,8 @@
 // Challenge Mode geography in map units (east, south). Only the camera and
 // overview use this scale. Collision and replay data stay in game metres.
 import * as T from 'three';
+import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import { parkBlend } from './park-blend.js';
 import { buildRelief, decks } from './relief.js';
 import { landmarks, toyPlatform } from './landmarks.js';
 
@@ -293,7 +295,6 @@ function scenery(ctx, { height, inland }) {
     [-15, -4, 1.7],
     [-8.2, -5, 1.6],
     [-9, 2, 1.3],
-    [2.5, 12.8, 0.4],
     [-17.6, 13, 0.95],
     [-12.8, 18, 0.38],
   ]) {
@@ -309,11 +310,10 @@ function scenery(ctx, { height, inland }) {
     }
   }
   for (const [x, z, r, w] of [
-    [-12, -9, 2.61, 1.32],
+    [-13.38, -8.45, 2.27, 1.9],
     [-1.5, -10.52, 2.36, 1.6],
-    [2, 8.8, 0.92, 0.83],
-    [-1.1, 9.15, 0.73, 0.51],
-    [2.78, 10.7, 0.81, 0.59],
+    [2.28, 9.38, 0.58, 0.51],
+    [1.32, 12.23, 0.53, 0.46],
     [14.5, -7.85, 3, 2.7],
     [16, 8.4, 2.68, 1.8],
   ])
@@ -341,8 +341,17 @@ function scenery(ctx, { height, inland }) {
 
 // Point the centre-field gap at the inlet. Leave all replay coordinates
 // untouched and turn the world around the active stadium instead.
-const bearing = (name) =>
-  ({ 'Mario Stadium': -Math.PI / 2, 'Bowser Castle': -0.39, 'Wario Palace': -0.54 })[name] ?? 0;
+// Positive angles turn counterclockwise on the north-up overview.
+// Use the same pivot for the mini, its scenery and the camera approach.
+const bearings = {
+  'Mario Stadium': -Math.PI / 2,
+  'Peach Garden': Math.PI / 4,
+  'Yoshi Park': -Math.PI / 2,
+  'Toy Field': -Math.PI / 4,
+  'Bowser Castle': -0.39,
+  'Wario Palace': -0.54,
+};
+const bearing = (name) => bearings[name] ?? 0;
 function miniature(name, { vertices, indices }) {
   const positions = [],
     colors = [],
@@ -376,33 +385,104 @@ function miniature(name, { vertices, indices }) {
   return mesh;
 }
 
-function ocean(texture, geometry) {
+// At 46 metres per map unit the atlas can only give a path 12 pixels
+// across. Sample the centre lines once, then reconstruct edges at the
+// current camera resolution. One RG8 texture covers the whole network.
+function trailDistances(svg) {
+  const size = 1024;
+  const texels = size / 32;
+  const range = 0.35;
+  const data = new Uint8Array(size * size * 2).fill(255);
+  function segment(a, b, channel) {
+    const u = a.x,
+      v = a.y,
+      dx = b.x - u,
+      dy = b.y - v;
+    const lengthSq = dx * dx + dy * dy;
+    const pixel = (x) => Math.floor((x + 16) * texels);
+    const x0 = Math.max(0, pixel(Math.min(u, b.x) - range)),
+      x1 = Math.min(size - 1, pixel(Math.max(u, b.x) + range));
+    const y0 = Math.max(0, pixel(Math.min(v, b.y) - range)),
+      y1 = Math.min(size - 1, pixel(Math.max(v, b.y) + range));
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const px = (x + 0.5) / texels - 16 - u,
+          py = (y + 0.5) / texels - 16 - v;
+        const t = lengthSq ? T.MathUtils.clamp((px * dx + py * dy) / lengthSq, 0, 1) : 0;
+        const d = Math.sqrt((px - t * dx) ** 2 + (py - t * dy) ** 2);
+        const i = 2 * (y * size + x) + channel;
+        data[i] = Math.min(data[i], Math.round((d * 255) / range));
+      }
+  }
+  const path = svg.getElementById('trails');
+  const parsed = new SVGLoader().parse(`<svg>${path.outerHTML}</svg>`);
+  for (const sub of parsed.paths[0].subPaths) {
+    const points = sub.getPoints(48);
+    for (let j = 1; j < points.length; j++) segment(points[j - 1], points[j], 0);
+  }
+  // The beach approach also carries a row of short round-ended dashes.
+  const beach = svg.getElementById('beach-trail');
+  const length = beach.getTotalLength();
+  for (let d = 0; d < length; d += 0.38)
+    segment(beach.getPointAtLength(d), beach.getPointAtLength(d + 0.05), 1);
+  const texture = new T.DataTexture(data, size, size, T.RGFormat);
+  texture.minFilter = texture.magFilter = T.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function ocean(texture, trails, geometry) {
   return new T.Mesh(
     geometry,
     new T.ShaderMaterial({
       uniforms: {
         atlas: { value: texture },
+        trails: { value: trails },
         time: { value: 0 },
         approach: { value: 0 },
+        meadow: { value: 0 },
         daylight: { value: 1 },
         reveal: { value: 1 },
       },
       vertexShader: `
+      uniform float meadow;
       varying vec2 point; varying vec3 eye; varying vec3 slope; varying float altitude;
       void main(){
         point=position.xz; slope=normal;altitude=position.y;
-        eye=(modelViewMatrix*vec4(position,1.)).xyz;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        // From the diamond the field sits just above sea level. Compress
+        // the high map cliffs toward the deck, keeping the island anchored.
+        vec3 pos=position;
+        float radius=distance(point,vec2(.48,4.55));
+        float close=meadow*smoothstep(2.52,3.94,radius);
+        float shelf=.56+.65*altitude*(1.-smoothstep(6.75,7.55,radius));
+        pos.y=mix(pos.y,shelf-.042*max(0.,radius-7.),close);
+        eye=(modelViewMatrix*vec4(pos,1.)).xyz;
+        gl_Position=projectionMatrix*vec4(eye,1.);
       }`,
       fragmentShader: `
-      uniform sampler2D atlas;
-      uniform float time,daylight,reveal,approach;
+      uniform sampler2D atlas, trails;
+      uniform float time,daylight,reveal,approach,meadow;
       varying vec2 point; varying vec3 eye; varying vec3 slope; varying float altitude;
+      vec3 pathColor(vec3 base, vec2 p, float scale, float coverage) {
+        vec2 d = texture2D(trails,(p+vec2(0.,6.))/32.+.5).rg * .35;
+        float aa = clamp(.62*fwidth(d.r),.0012,.105);
+        float sand = 1.-smoothstep(.195-aa,.195+aa,d.r);
+        float shoulder = 1.-smoothstep(.232-aa,.232+aa,d.r);
+        float boardwalk = (1.-smoothstep(.14-aa,.14+aa,d.r))*(1.-smoothstep(.25,.32,d.g));
+        float studs = (1.-smoothstep(.06-aa,.06+aa,d.g))*(1.-smoothstep(.06,.17,scale));
+        vec3 trail = mix(vec3(1.,.734,.301),vec3(.74,.413,.141),boardwalk);
+        trail *= 1.-.1*smoothstep(.105,.205,d.r);
+        trail = mix(trail,vec3(1.,.87,.63),studs);
+        float land = smoothstep(.94,1.,coverage);
+        vec3 rim = mix(base,vec3(.56,.296,.085),shoulder*land*.81);
+        return mix(rim,trail,sand*land);
+      }
       void main() {
         vec2 p=point;
         vec2 uv=vec2(p.x,-p.y)/64.+.5;
         vec4 land=texture2D(atlas,uv);
         float scale=max(fwidth(p.x),fwidth(p.y));
+        land.rgb=pathColor(land.rgb,p,scale,land.a);
         // Break up reflections at three scales, fading each before it aliases.
         vec2 q=p+.16*vec2(sin(p.y*1.27+time),cos(p.x*.91+.31*p.y));
         float waves=sin(q.y*4.+sin(q.x*.93+time))+cos(q.y*9.+1.4*sin(p.x*2.-time)+time);
@@ -414,11 +494,14 @@ function ocean(texture, geometry) {
         // The inlet behind centre field stays at the same world position
         // down to field level. Haze hides the distant shore in the close views.
         float fade=approach*smoothstep(315.,510.,length(eye));
+        fade=max(fade,meadow*smoothstep(6.9,7.45,distance(point,vec2(.48,4.55))));
+        float knoll=1.-smoothstep(1.,1.25,length(p-vec2(6.06,4.)));
+        fade*=1.-knoll;
         vec3 n=normalize(slope);
         float sun=dot(n,normalize(vec3(.47,.79,.39)));
         float scarp=(1.-smoothstep(.72,.91,n.y))*smoothstep(.08,.3,altitude);
         vec3 rock=mix(vec3(.59,.34,.16),vec3(.75,.51,.32),.5+.5*sin(altitude*16.));
-        vec3 terra=mix(land.rgb,rock,scarp*.77);
+        vec3 terra=mix(land.rgb,rock,scarp*.77*(1.-knoll));
         terra*=clamp(.44+.7*sun,.49,1.2);
         terra*=.94+.06*smoothstep(.1,.7,altitude);
         float breaker=sin(p.y*8.+waves+time*1.8);
@@ -438,14 +521,24 @@ function ocean(texture, geometry) {
 
 export const WORLD_DISTANCE = 3600;
 export const DETAIL_LIMIT = 1350;
-// Parks with a separate horizon use their trimmed meadow / floor at the
-// same point where that horizon gives way to the island landscape.
-export const detailLimit = (name) => (name === 'Mario Stadium' || name === 'Toy Field' ? DETAIL_LIMIT : 770);
+export const BLEND_START = 790;
 const smooth = T.MathUtils.smoothstep;
 export async function buildArchipelago() {
+  const source = await fetch(new URL('./parks/archipelago.svg', import.meta.url));
+  if (!source.ok) throw Error('Missing world map');
+  const svg = new DOMParser().parseFromString(await source.text(), 'image/svg+xml');
+  const trails = trailDistances(svg);
+  // The standalone SVG retains its illustrated trails. Exclude only their
+  // paint when rasterising the terrain to avoid a blurred second outline.
+  svg.getElementById('trail-paint').remove();
   const image = new Image();
-  image.src = new URL('./parks/archipelago.svg', import.meta.url).href;
-  await image.decode();
+  const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+  image.src = URL.createObjectURL(blob);
+  try {
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 2048;
   const ctx = canvas.getContext('2d');
@@ -454,10 +547,11 @@ export async function buildArchipelago() {
   const relief = buildRelief(ctx, destinations);
   const { terrain, toy } = scenery(ctx, relief);
   const parks = {};
+  const blend = parkBlend();
   const atlas = new T.CanvasTexture(canvas);
   atlas.colorSpace = T.SRGBColorSpace;
   atlas.anisotropy = 2;
-  const sea = ocean(atlas, relief.geometry);
+  const sea = ocean(atlas, trails, relief.geometry);
   sea.position.z = 6;
   sea.renderOrder = -200;
   const group = new T.Group();
@@ -488,13 +582,8 @@ export async function buildArchipelago() {
     const high = smooth(distance, DETAIL_LIMIT, WORLD_DISTANCE);
     const pan = smooth(distance, 850, WORLD_DISTANCE);
     const transition = smooth(distance, 180, 1150);
-    relief.closeup(name === 'Mario Stadium' && distance < 176);
-    const intro =
-      name === 'Mario Stadium'
-        ? 1
-        : name === 'Toy Field'
-          ? smooth(distance, 155, 342)
-          : smooth(distance, 420, 770);
+    relief.closeup(distance <= 175 ? name : null);
+    const intro = name === 'Mario Stadium' || name === 'Yoshi Park' ? 1 : smooth(distance, 175, 390);
     const yaw = bearing(name);
     const cos = Math.cos(yaw),
       sin = Math.sin(yaw);
@@ -508,19 +597,23 @@ export async function buildArchipelago() {
     group.visible = intro > 0;
     const uniforms = sea.material.uniforms;
     uniforms.reveal.value = intro;
-    uniforms.approach.value = 1 - smooth(distance, 175, 360);
+    const yoshi = name === 'Yoshi Park';
+    uniforms.approach.value = 1 - smooth(distance, 175, yoshi ? 275 : 360);
+    uniforms.meadow.value = yoshi ? uniforms.approach.value : 0;
     uniforms.time.value = time * 0.0006;
     uniforms.daylight.value = night ? transition : 1;
     toy.visible = distance > 175 || name === 'Toy Field';
-    toy.material.opacity = name === 'Toy Field' ? intro : intro * smooth(distance, 185, 335);
+    // Reveal the distant buildings with their foundations.
+    const revealParks = yoshi ? 1 - uniforms.meadow.value : null;
+    toy.material.opacity = revealParks ?? (name === 'Toy Field' ? intro : intro * smooth(distance, 185, 335));
     terrain.visible = distance > 175;
     terrain.material.opacity = intro * smooth(distance, 175, 275);
     const tint = uniforms.daylight.value;
     terrain.material.color.setRGB(0.16 + 0.84 * tint, 0.24 + 0.76 * tint, 0.5 + 0.5 * tint);
     for (const [key, mesh] of Object.entries(parks)) {
       mesh.material.color.copy(terrain.material.color);
-      mesh.material.opacity = intro * smooth(distance, 185, 355);
-      mesh.visible = distance > 175 && (key !== name || distance >= detailLimit(name));
+      mesh.material.opacity = revealParks ?? intro * smooth(distance, 185, 355);
+      mesh.visible = distance > 175 && (key !== name || distance >= DETAIL_LIMIT);
       // Stay at exact scale through the handoff. Allow small optical
       // enlargement only when all parks are reduced to map symbols.
       mesh.scale.set((1 + 0.15 * high) / SCALE, (1 + 0.4 * high) / SCALE, (1 + 0.15 * high) / SCALE);
@@ -555,17 +648,22 @@ export async function buildArchipelago() {
   }
   function dispose() {
     disposed = true;
+    blend.dispose();
     group.removeFromParent();
     for (const mesh of group.children) {
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
     atlas.dispose();
+    trails.dispose();
   }
   return {
     group,
     update,
     project,
+    composite(renderer, name, distance) {
+      blend.draw(renderer, camera, group, parks[name], smooth(distance, BLEND_START, DETAIL_LIMIT));
+    },
     dispose,
     loadModels,
     get ready() {

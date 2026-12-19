@@ -38,33 +38,6 @@ export function landmarks({ block, cone, dome, anchor }) {
     dome(1.46 * Math.sin(a), 0.49, peak + 1.26 * Math.cos(a), 0.49, 0.54, i % 2 ? '#46983a' : '#237954');
   }
 
-  anchor('Yoshi Park');
-  // Keep the mill behind right field and the boardwalk clear on the left.
-  const mx = 1.54,
-    mz = -1.76;
-  cone(mx, 0, mz, 0.59, 0.69, 1.68, ivory, 12);
-  cone(mx, 1.64, mz, 0.66, 0, 0.78, '#e63f30', 12);
-  block(mx, 0.3, mz + 0.55, 0.3, 0.6, 0.1, '#95452d');
-  for (let i = 0; i < 4; i++) {
-    const angle = 0.65 + (i * Math.PI) / 2;
-    const sail = (d, w, h, c, dz) =>
-      block(mx + Math.cos(angle) * d, 1.48 + Math.sin(angle) * d, mz + dz, w, h, 0.07, c, 0, angle);
-    sail(0.66, 1.33, 0.102, '#91572b', 0.68);
-    sail(0.85, 0.92, 0.26, ivory, 0.74);
-    for (let j = 0; j < 3; j++) sail(0.6 + 0.26 * j, 0.041, 0.26, '#cf965c', 0.79);
-  }
-  dome(mx, 1.48, mz + 0.82, 0.17, 0.17, gold);
-  for (const [x, z] of [
-    [-1.58, -1.58],
-    [2.25, 0.24],
-    [-0.64, -2.57],
-  ]) {
-    block(x, 0.36, z, 0.93, 0.69, 0.78, '#ffe2aa');
-    block(x, 0.24, z + 0.4, 0.22, 0.46, 0.06, '#ae6935');
-    for (const s of [-1, 1]) block(x + s * 0.29, 0.42, z + 0.42, 0.21, 0.23, 0.06, '#509db2');
-    for (const i of [-1, 1]) block(x + i * 0.28, 0.82, z, 0.69, 0.14, 0.97, '#dd4531', 0, -i * 0.53);
-  }
-
   anchor('Bowser Castle');
   // An open cutaway through the keep, with the actual indoor bowl below.
   const battlement = (x, z, w, h, yaw) => {
@@ -139,7 +112,10 @@ export function toyPlatform({ block, cone, anchor }) {
     }
   };
   deck(0, 0, 3.28, 20);
-  deck(-5.03, 1.1, 2.13, 14);
+  // Leave the pipe at the western landing while the diamond turns.
+  const px = -3.93 * Math.SQRT1_2,
+    pz = 6.13 * Math.SQRT1_2;
+  deck(px, pz, 2.13, 14);
   // Panel seams and alternating enamel tabs surround the inset diamond.
   for (let j = 0; j < 24; j++) {
     const a = (j * Math.PI) / 12;
@@ -148,10 +124,10 @@ export function toyPlatform({ block, cone, anchor }) {
     stripe(2.51, 0.45, 0.11, j % 2 ? '#2678da' : '#f74743');
     stripe(2.16, 0.565, 0.085, '#f7f4c8');
   }
-  cone(-5.03, 0.04, 1.1, 1.14, 1, 0.08, '#4e5b74', 28);
-  cone(-5.03, 0.1, 1.1, 0.93, 1, 0.86, '#2cc454', 24);
-  cone(-5.03, 0.85, 1.1, 1.05, 1, 0.34, '#52de4f', 24);
-  cone(-5.03, 1.19, 1.1, 0.77, 1, 0.02, '#125241', 24);
+  cone(px, 0.04, pz, 1.14, 1, 0.08, '#4e5b74', 28);
+  cone(px, 0.1, pz, 0.93, 1, 0.86, '#2cc454', 24);
+  cone(px, 0.85, pz, 1.05, 1, 0.34, '#52de4f', 24);
+  cone(px, 1.19, pz, 0.77, 1, 0.02, '#125241', 24);
   for (const a of [1.22, -1.22, Math.PI]) {
     const x = 2.62 * Math.sin(a),
       z = 2.62 * Math.cos(a);

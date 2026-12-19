@@ -20,10 +20,11 @@
       C1.56-1.5 1-3.6-3.55-4.8Q-7-6-3-10.6L-3.24-11Q-7.7-6.2-4-4.5C-.9-3.4-.35-2.85-.16 2.3
       Q-4 2.5-5.2 5Q-7.12 8.2-6.49 10.47C-6.21 11.48-6.98 12.32-6.76 13.66C-6.45 15.46-6.95 16.33-6.24 17.67C-5.53 19.16-7.94 21.89-10.75 23.3C-13.8 24.65-15.7 23.23-18.4 25.8
       C-20 27.1-24.7 25.1-23.4 20.7Q-21.7 18.2-22.3 16C-23 14-20.5 12.6-21.6 10.3Q-25.5 8-24 4C-23.2 2-20 1-22-2Z
-      M-3.66 10.5C-3.45 8.2-1.65 7.1.36 7.1S4.45 8.2 4.55 10.5Q4.6 14.5.48 14.62Q-3.47 14.44-3.66 10.5Z"/>
+      M-3.66 10.5C-3.45 8.2-1.65 7.1.36 7.1S4.45 8.2 4.55 10.5Q4.6 14.5.48 14.62Q-3.47 14.44-3.66 10.5Z
+      M5.13 10.04C5.09 9.4 5.58 9.01 6.08 9.04C6.69 9.08 7.02 9.54 7.01 10.14C6.98 10.76 6.53 10.99 5.93 10.97Q5.15 10.93 5.13 10.04Z"/>
     <!-- Two jungle crossings, one boardwalk. The western fork links
          Peach to the beach, and the eastern fork leads to the fortress. -->
-    <path id="trails" d="M-11.31-5.88 Q-9.17-3.85-9.42-.28 Q-9.63 2.12-10.42 4.48 Q-11.18 6.3-9.42 7.66
+    <path id="trails" d="M-11.09-6.09 Q-9.13-4.13-9.42-.28 Q-9.63 2.12-10.42 4.48 Q-11.18 6.3-9.42 7.66
       M-9.42-.28 Q-7.41.46-5.4.5 H-.65
       M-5.4.5 Q-7.03 2.52-7.8 5.64 Q-8.14 6.83-9.42 7.66
       M-9.42 7.66 Q-9.8 9.42-10.57 11.63
@@ -31,7 +32,7 @@
       M10.86 5.75 Q10.7 3.82 10.9.9 L12.4-2.46 L14.41-6.35
       M2.32.56 Q3-.12 2.26-2.51 Q1.91-3.82.72-3.63 Q-.29-4.28-.86-6.96
       M-2.4-3.32 Q-4.07-2.76-5.4.5
-      M-2.78 9.07 Q-2.23 10.74-.82 11.02"/>
+      M-2.78 9.07 C-1.91 9.28-2 10.55-.71 10.55"/>
     <clipPath id="coast"><use href="#land"/></clipPath>
     <pattern id="orchard" width="1.72" height="1.72" patternUnits="userSpaceOnUse">
       <g fill="#dcff92" opacity=".17"><circle r=".15" cx=".43" cy=".43"/><circle r=".15" cx="1.29" cy="1.29"/></g>
@@ -74,13 +75,17 @@
     <path fill="#734432" d="M10.5-6L13-10 17-10 18-6 15-5 13-2 12-2 13-5Z"/>
     <path fill="#dca045" d="M10 10Q8 9 11 8Q10 6 12 6Q14 5 16 6Q18 6 19 9Q20 11 18 12Q16 15 13 14Q10 14 10 10"/>
     <ellipse cx="14.6" cy="10" rx="3.6" ry="3.4" fill="#f6c26a"/>
+    <!-- Offshore knoll behind the windmill, across a narrow strip of surf. -->
+    <ellipse cx="6.06" cy="10" rx=".99" ry="1.04" fill="#c5c2a9"/>
+    <ellipse cx="6.06" cy="9.99" rx=".87" ry=".91" fill="#69ba45"/>
+    <path fill="#92d247" d="M5.39 9.74Q5.7 9 6.31 9.3T6.65 10.12Q6.42 9.75 6.14 10.01T5.39 9.74"/>
     <ellipse cx=".48" cy="10.61" rx="4.06" ry="3.58" fill="#359b3d"/>
     <ellipse cx=".48" cy="10.23" rx="3.91" ry="3.33" fill="#66cf36"/>
     <ellipse cx=".48" cy="9.78" rx="3.54" ry="2.59" fill="#94e34a"/>
-    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g id="trail-paint" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <use href="#trails" stroke="#ab7135" stroke-width=".51" opacity=".48"/>
       <use href="#trails" stroke="#ffde95" stroke-width=".39"/>
-      <path d="M-9.42 7.66 Q-9.8 9.42-10.57 11.63" stroke="#dfac69" stroke-width=".28" />
+      <path id="beach-trail" d="M-9.42 7.66 Q-9.8 9.42-10.57 11.63" stroke="#dfac69" stroke-width=".28" />
       <path stroke="#feefd0" stroke-width=".12" stroke-dasharray=".05 .33" d="M-9.42 7.66 Q-9.8 9.42-10.57 11.63"/>
     </g>
     <use href="#land" fill="none" stroke="#ffd77b" opacity=".52" stroke-width=".62"/>

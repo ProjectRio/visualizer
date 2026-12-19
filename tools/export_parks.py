@@ -30,7 +30,7 @@ def export(frontend: Path) -> None:
         extras[stadium.id] = json.dumps(data, separators=(",", ":")) + "\n"
 
     modules.mkdir(exist_ok=True)
-    for name in ("park", "island", "markings", "diamond", "fieldplan", "hazards", "stadium", "surfaces", "themes"):
+    for name in ("park", "island", "meadow", "markings", "diamond", "fieldplan", "hazards", "stadium", "surfaces", "themes"):
         file = f"{name}.js"
         (modules / file).write_text("// Generated from RioVisualizer/web by tools/export_parks.py.\n" +
                                     (WEB / file).read_text())

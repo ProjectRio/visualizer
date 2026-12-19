@@ -6,7 +6,7 @@ Open [Yoshi Park](http://127.0.0.1:5278/?park=15) or its [orthographic field pla
 
 Copy view link saves the camera, park, aspect ratio, cutaway and prop visibility in a local URL. Save PNG renders the canvas without controls at 2449 pixels wide. Run `node tools/reference/check.mjs` with Chrome installed to test the seven parks, Mario night, the camera link, PNG dimensions and Yoshi’s playing surface.
 
-The server binds to loopback and only serves the viewer, local Three.js modules and stadium exports. It uses MSSB-Editor’s masked layer loader when available. Older checkouts fall back to their single-map GLB export and can show incorrect markings. No game files belong in Git or the playback bundles.
+The server binds to loopback and only serves the viewer, local Three.js modules and stadium exports. Use [MSSB-Editor with independent mask UVs](https://github.com/LittleCoaks/MSSB-Editor/pull/2). The camera refuses older single-map exports that can give Yoshi Park black rings. No game files belong in Git or the playback bundles.
 
 ## Fidelity
 

@@ -45,6 +45,11 @@ export function buildRelief(ctx, destinations) {
   function relief(x, z) {
     const d = inland(x, z);
     if (!d) return 0;
+    // A rounded grass cap in the channel east of the park.
+    if (x > 4.8 && x < 7.25 && z > 8.7 && z < 11.25) {
+      const r = Math.hypot((x - 6.06) / 0.94, (z - 10) / 0.97);
+      return 0.69 * Math.max(0, 1 - r * r) ** 0.62;
+    }
     const beach = hill(x + 11, z - 12, 10, 10);
     let h =
       0.64 +
@@ -85,6 +90,18 @@ export function buildRelief(ctx, destinations) {
   };
   const xs = axis(-28, 28, -17, 5),
     zs = axis(-17, 31, 4, 19);
+  // Resolve the little island with a few extra grid lines.
+  for (const [axis, center] of [
+    [xs, 6.06],
+    [zs, 10],
+  ]) {
+    const first = axis.findIndex((v) => v > center - 1.18);
+    axis.splice(
+      first,
+      axis.findIndex((v) => v > center + 1.18) - first,
+      ...Array.from({ length: 11 }, (_, i) => center + (i - 5) * 0.21),
+    );
+  }
   const w = xs.length,
     points = [],
     indices = [];
@@ -100,23 +117,29 @@ export function buildRelief(ctx, destinations) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
-  // During field shots draw just the visible stretch of Mario's beach.
+  // Draw just the local coastline during close field shots.
   // The perimeter joins the same hazy horizon using a handful of long triangles.
   const fullCount = indices.length;
-  const [mx, mz] = destinations['Mario Stadium'];
   const band = (axis, center) =>
     axis.flatMap((v, i) => (i === 0 || i === axis.length - 1 || Math.abs(v - center) < 9 ? [i] : []));
-  const u = band(xs, mx),
-    v = band(zs, mz);
-  for (let j = 1; j < v.length; j++)
-    for (let i = 1; i < u.length; i++) {
-      const a = v[j - 1] * w,
-        b = v[j] * w;
-      indices.push(a + u[i - 1], b + u[i - 1], a + u[i], a + u[i], b + u[i - 1], b + u[i]);
-    }
+  const ranges = {};
+  for (const name of ['Mario Stadium', 'Yoshi Park']) {
+    const [mx, mz] = destinations[name],
+      start = indices.length;
+    const u = band(xs, mx),
+      v = band(zs, mz);
+    for (let j = 1; j < v.length; j++)
+      for (let i = 1; i < u.length; i++) {
+        const a = v[j - 1] * w,
+          b = v[j] * w;
+        indices.push(a + u[i - 1], b + u[i - 1], a + u[i], a + u[i], b + u[i - 1], b + u[i]);
+      }
+    ranges[name] = { start, count: indices.length - start };
+  }
   geometry.setIndex(indices);
-  function closeup(near) {
-    geometry.setDrawRange(near ? fullCount : 0, near ? indices.length - fullCount : fullCount);
+  function closeup(name) {
+    const range = ranges[name];
+    geometry.setDrawRange(range?.start ?? 0, range?.count ?? fullCount);
   }
   // Interpolate on the same triangle the GPU draws, including on slopes.
   function height(x, z) {

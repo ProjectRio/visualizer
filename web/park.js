@@ -8,6 +8,11 @@ export function buildPark(json, theme, options = {}) {
   const built = buildStadium(json, theme, options);
   const hazards = buildHazards(json.Park, theme, options);
   built.group.add(hazards.group);
+  if (built.village) {
+    const sails = hazards.group.getObjectByName('mill-sails');
+    // Retain the pyrio axle position, now relative to the tower pivot.
+    if (sails) built.village.tower.attach(sails);
+  }
   built.glow.push(...hazards.glow);
   built.pulsing.push(...hazards.pulsing);
   const boxes = buildInfield(built.group, json, theme, options);
