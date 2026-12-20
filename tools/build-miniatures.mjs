@@ -11,6 +11,7 @@ try {
   const parks = await page.evaluate(async () => {
     const T = await import('three');
     const { buildPark } = await import('./park.js');
+    const { positionVolcano } = await import('./jungle.js');
     const { positionPalace } = await import('./garden.js');
     const { positionVillage } = await import('./meadow.js');
     const { getTheme } = await import('./themes.js');
@@ -24,6 +25,7 @@ try {
       await built.ready;
       const root = built.group;
       if (built.village) positionVillage(built.village.tower, built.village.house, Infinity);
+      if (built.volcano) positionVolcano(built.volcano, Infinity);
       if (built.palace) positionPalace(built.palace, Infinity);
       root.updateMatrixWorld(true);
       const vertices = [],
@@ -33,7 +35,7 @@ try {
       root.traverseVisible((o) => {
         if (!o.isMesh || !o.material.color || o.material.transparent || o.material.opacity < 0.9) return;
         for (let a = o; a; a = a.parent)
-          if (['horizon', 'ridge', 'clouds', 'meadow-bank'].includes(a.name)) return;
+          if (['horizon', 'ridge', 'jungle-canopy', 'clouds', 'meadow-bank'].includes(a.name)) return;
         meshes.push(o);
       });
       // Keep the vector inlays in their original order. At world scale
@@ -48,6 +50,8 @@ try {
           attr = geo.attributes;
         if (o.name === 'garden-trim') continue;
         const plan = o.parent.name === 'field-plan';
+        const peak = built.volcano && o.parent === built.volcano;
+        const precise = ['jungle-falls', 'jungle-banner', 'jungle-tent', 'jungle-pool'].includes(o.name) || (plan && (built.village || built.palace || built.volcano));
         // A single depth-writing draw replaces the ordered SVG passes.
         // Keep successive colours apart and preserve the 6/8 cm button
         // rims and faces on Toy Field. Its SVG consists of floor studs.
@@ -57,11 +61,7 @@ try {
         const matrix = new T.Matrix4();
         // Avoid collapsing neighbouring wall faces onto the same plane.
         const step =
-          panel || o === built.base || o.parent === built.palace || (plan && (built.village || built.palace))
-            ? 0.25
-            : plan
-              ? 1
-              : 1.5;
+          panel || o === built.base || o.parent === built.palace || peak || precise ? 0.25 : plan ? 1 : 1.5;
         for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
           if (o.isInstancedMesh) o.getMatrixAt(k, matrix);
           matrix.premultiply(o.matrixWorld);
@@ -76,26 +76,23 @@ try {
               if (o.name === 'garden-pool') p.y = 0.42;
             }
             if (
-              points.some((p) => Math.abs(p.x) > 130 || Math.abs(p.z - 42) > (built.village ? 180 : 140)) ||
-              points.every((p) => p.y < -1)
+              points.some(
+                (p) => Math.abs(p.x) > 130 || (!peak && Math.abs(p.z - 42) > (built.village ? 180 : 140)),
+              ) ||
+              (o.name !== 'jungle-pool' && points.every((p) => p.y < -1))
             )
               continue;
             normal.subVectors(points[1], points[0]).cross(side.subVectors(points[2], points[0]));
             if (
-              normal.lengthSq() <
-              (plan && (built.village || built.palace)
-                ? 0.001
-                : plan || panel
-                  ? 1
-                  : o === built.base
-                    ? 16
-                    : 42)
+              normal.lengthSq() < (precise || peak ? 0.001 : plan || panel ? 1 : o === built.base ? 16 : 42)
             )
               continue;
             normal.normalize();
             if (normal.y < 0) normal.negate();
             color.copy(o.material.color);
             if (built.village && o.material.map) color.set('#fff3ca');
+            if (o.name === 'jungle-banner') color.set('#d89938');
+            if (o.name === 'jungle-tent') color.set('#c66a4a');
             if (attr.color) color.multiply(new T.Color().fromBufferAttribute(attr.color, getIndex(0)));
             if (o.instanceColor) color.multiply(new T.Color().fromArray(o.instanceColor.array, k * 3));
             color.multiplyScalar(0.63 + 0.53 * Math.max(0, normal.dot(light)));

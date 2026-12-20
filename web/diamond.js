@@ -95,17 +95,33 @@ export function buildInfield(
   group,
   json,
   theme,
-  { paint = false, classic = false, shadows = false, profile = computeWallProfile(json) } = {},
+  {
+    paint = false,
+    classic = false,
+    shadows = false,
+    jungleSurfaces,
+    profile = computeWallProfile(json),
+  } = {},
 ) {
   // Render positions are measured from the visible field. Leave pyrio's
   // throw targets and the actual fair/foul test untouched.
   const meadow = theme.surface === 'meadow';
-  const measured = (meadow || theme.surface === 'island' || theme.surface === 'garden') && json.Plan?.authored && !paint && !classic;
+  const jungle = theme.surface === 'jungle';
+  const measured =
+    (meadow || jungle || theme.surface === 'island' || theme.surface === 'garden') &&
+    json.Plan?.authored &&
+    !paint &&
+    !classic;
   const foulAz = measured ? null : computeFoulAz(json);
   const diamond = json.Diamond;
   const moundZ = diamond?.mound[2] ?? MOUND_Z;
   const infield = theme.infield || {};
-  const white = new THREE.MeshLambertMaterial({ color: 0xf4f2ea, side: THREE.DoubleSide });
+  const white = new THREE.MeshLambertMaterial({
+    color: measured && jungle ? 0xffac70 : 0xf4f2ea,
+    side: THREE.DoubleSide,
+  });
+
+  if (measured && jungle) jungleSurfaces?.shade(white, 'baseWood');
 
   // mound: low dirt cone + rubber, centered on the pitching coordinate. A
   // painted park already shows its own mound (stone at Bowser Castle, the
@@ -131,17 +147,23 @@ export function buildInfield(
   const BASES =
     measured && meadow
       ? meadowBases
-      : measured
+      : measured && jungle
         ? [
-            [18.8, 19.456],
-            [-0.006, 38.795],
-            [-18.805, 19.456],
+            [18.797, 19.445],
+            [0, 38.789],
+            [-18.797, 19.445],
           ]
-        : (diamond?.bases.slice(1).map(([x, , z]) => [x, z]) ?? [
-            [18.95, 19.4],
-            [0.1, 39],
-            [-18.95, 19.4],
-          ]);
+        : measured
+          ? [
+              [18.8, 19.456],
+              [-0.006, 38.795],
+              [-18.805, 19.456],
+            ]
+          : (diamond?.bases.slice(1).map(([x, , z]) => [x, z]) ?? [
+              [18.95, 19.4],
+              [0.1, 39],
+              [-18.95, 19.4],
+            ]);
   for (const [x, z] of BASES) {
     const base = new THREE.Mesh(
       measured ? new THREE.BoxGeometry(0.96, 0.18, 0.96) : new THREE.BoxGeometry(1.15, 0.12, 1.15),

@@ -1,4 +1,5 @@
 import { buildArchipelago, destinations, DETAIL_LIMIT, WORLD_DISTANCE } from './archipelago.js';
+import { positionVolcano } from './jungle.js';
 import { positionPalace } from './garden.js';
 import { positionVillage } from './meadow.js';
 import { MathUtils } from 'three';
@@ -150,11 +151,17 @@ function explore(time) {
         part.position.y = theme.horizonY - (show ? 120 * MathUtils.smoothstep(d, 180, 390) : 0);
       }
     }
-    if (part.name === 'ridge' || part.name === 'clouds') {
+    if (part.name === 'jungle-canopy') {
+      // Withdraw the flat canopy before the overhead view exposes its rim.
+      part.visible = d < 212;
+      part.position.y = -58 * MathUtils.smoothstep(d, 141, 212);
+    } else if (part.name === 'ridge' || part.name === 'clouds') {
       part.visible = !show || (!island && d < 390);
       part.position.y = show ? -380 * MathUtils.smoothstep(d, 200, 390) : 0;
     }
   }
+  const volcano = hr._stadiumBuild.volcano;
+  if (volcano) positionVolcano(volcano, d);
   const palace = hr._stadiumBuild.palace;
   if (palace) positionPalace(palace, d);
   const village = hr._stadiumBuild.village;
@@ -324,6 +331,8 @@ $('viewport').addEventListener('click', (e) => {
   if (closest) visit(closest);
 });
 function gameCamera(name) {
+  if (name === 'DK Jungle')
+    return { position: [-13.168, 18.936, -43.002], target: [6.874, 6.288, 45], fov: 39.606 };
   return name === 'Peach Garden'
     ? { position: [0, 47, -54], target: [0, 8, 42], fov: 55 }
     : cameras['Game view'];

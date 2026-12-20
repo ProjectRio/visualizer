@@ -463,7 +463,7 @@ export class HitRenderer {
       if (len < 1e-6) continue;
       ray.set(a, seg.divideScalar(len));
       ray.far = len;
-      const hit = ray.intersectObject(mesh, false)[0];
+      const hit = ray.intersectObject(mesh, true)[0];
       if (hit) {
         const cut = points.slice(0, i + 1);
         cut.push([-hit.point.x, hit.point.y, hit.point.z]);
@@ -694,7 +694,7 @@ export class HitRenderer {
     const whole = stream;                  // broadcast: whole feet, no decimals
     this._impacts = [];
     // the hazards act out the first path's events (single-shot replays)
-    if (this._hazards) this._hazards.setEvents(!spray && sim.paths.length ? sim.paths[0].events : null);
+    if (this._hazards) this._hazards.setEvents(!spray && sim.paths.length ? sim.paths[0].events : null, sim.fielders);
 
     sim.paths.forEach((path, idx) => {
       const color = PATH_COLORS[idx % PATH_COLORS.length];
@@ -1445,7 +1445,12 @@ export class HitRenderer {
       this._updateEffects(elapsed);
       this._updateImpacts(elapsed);
       // hazards idle on the wall clock and act out the shot's events by frame
-      if (this._hazards) this._hazards.update(now, this.lastSim ? elapsed * 60 / 1000 : null);
+      if (this._hazards) {
+        // Hold the river patrol with the last replay frame. A redraw after
+        // a long pause must not step through the entire idle interval.
+        const time = this.currentStadiumName === 'DK Jungle' ? Math.min(elapsed, this._flightMs) : elapsed;
+        this._hazards.update(now, this.lastSim ? time * 60 / 1000 : null);
+      }
       // Match the 60 Hz camera smoothing at 30 Hz. Exclude idle time.
       this._frameScale = Math.min(3, Math.max(0, now - Math.max(this._lastFrame, this._playStart)) * .06);
       this._updateCinematicCamera(now, elapsed);

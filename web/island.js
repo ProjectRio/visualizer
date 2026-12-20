@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 // Static panoramic sky. Draw it once per park build, so moving the camera
 // reveals different cloud banks without a cloud mesh or per-frame noise.
-export function coastalSky(night, meadow = false) {
+export function coastalSky(night, meadow = false, jungle = false) {
   const canvas = document.createElement('canvas');
   const width = (canvas.width = 1536);
   const height = (canvas.height = width / 2);
@@ -62,6 +62,34 @@ export function coastalSky(night, meadow = false) {
         }
       }
       ctx.fill();
+    }
+  }
+  if (jungle) {
+    // Hazy blue-grey light above the canopy at DK Jungle.
+    ctx.globalAlpha = .91;
+    const haze = ctx.createLinearGradient(0, height*.26, 0, height*.5);
+    haze.addColorStop(0, '#5f768b');
+    haze.addColorStop(.68, '#9eb2c4');
+    haze.addColorStop(1, '#c4d4da');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, width, height);
+    // Layer soft cloud banks at several scales. Matching the first and
+    // last column of each band keeps the panorama continuous.
+    const band=document.createElement('canvas');
+    const paint=band.getContext('2d');
+    for (const step of [32,16,8,4]){
+      band.width=width/step+1;
+      band.height=height/step;
+      for(let y=0;y<band.height;y++) {
+        for(let x=0;x<band.width-1;x++){
+          const value=Math.floor(random()*194+61);
+          paint.fillStyle='rgb('+value+','+(value+8)+','+(value+14)+')';
+          paint.fillRect(x,y,1,1);
+          if(x===0)paint.fillRect(band.width-1,y,1,1);
+        }
+      }
+      ctx.globalAlpha=step===32?.38:step===16?.22:.11;
+      ctx.drawImage(band,-step/2,0,width+step,height);
     }
   }
   const texture = new THREE.CanvasTexture(canvas);

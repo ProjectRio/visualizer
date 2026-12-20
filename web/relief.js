@@ -12,6 +12,10 @@ export const decks = {
   'Toy Field': 0.62,
 };
 const smooth = T.MathUtils.smoothstep;
+// Centre of the stream in map units, measured north from the local mesh.
+export function northStream(run) {
+  return 1.3 + 0.15 * Math.sin(run * 2.3) - 0.75 * smooth(run, 0, 2.8) + 0.53 * smooth(run, 3.8, 6.6);
+}
 export function buildRelief(ctx, destinations) {
   // Use the SVG alpha before contact shadows are added. Two distance passes
   // provide the same shoreline for the terrain, the surf and the vegetation.
@@ -40,6 +44,7 @@ export function buildRelief(ctx, destinations) {
     }
   }
   const inland = (x, z) => (dist[Math.floor((z + 26) * 8) * size + Math.floor((x + 32) * 8)] || 0) / 8;
+  const [jx, jz] = destinations['DK Jungle'];
   const sites = Object.entries(destinations).filter(([name]) => name !== 'Toy Field');
   const hill = (x, z, rx, rz) => Math.max(0, 1 - (x / rx) ** 2 - (z / rz) ** 2) ** 2;
   function relief(x, z) {
@@ -77,6 +82,19 @@ export function buildRelief(ctx, destinations) {
       if (r > 4.4) continue;
       const width = name === 'Mario Stadium' ? 2.26 : name === 'Wario Palace' ? 3 : 2.45;
       h = T.MathUtils.lerp(decks[name], h, smooth(r, width, name === 'Yoshi Park' ? 3.45 : 4.4));
+    }
+    // Cut below the field outlet, then slope the valley north to the
+    // shore. Leave the level deck at home and under the infield alone.
+    const east = x - jx,
+      south = z - jz;
+    if (east > 0.48 && east < 4.35 && south < 2.55) {
+      const run = -7.57 - z;
+      const width = smooth(east, 0.48, 1.16) * (1 - smooth(east, 3.54, 4.35));
+      const valley = smooth(south, -0.5, 0.36) * (1 - smooth(south, 1.68, 2.55));
+      const coast = 1 - smooth(Math.abs(x - northStream(run)), 0.46, 1.15);
+      const cut = Math.max(width * valley, coast * smooth(run, -1.25, -0.34));
+      const bed = (decks['DK Jungle'] - 0.122) * (1 - smooth(run, 0.46, 6.5));
+      h = T.MathUtils.lerp(h, bed, cut);
     }
     return Math.max(0, h);
   }

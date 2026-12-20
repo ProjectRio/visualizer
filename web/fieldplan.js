@@ -134,6 +134,14 @@ export function buildFieldPlan(
       paths.forEach((path, layer) => {
         if (path.userData.node?.id === 'ground') return;
         const style = path.userData.style;
+        if (park === 'jungle' && path.userData.node?.id === 'earth')
+          surfaces?.setSoilEdge(
+            path.subPaths,
+            paths.find((p) => p.userData.node?.id === 'banks')?.subPaths,
+            plan.ground,
+            style.fill,
+            tint,
+          );
         if (style.fill && style.fill !== 'none') {
           const shapes = Number(THREE.REVISION) >= 185 ? path.toShapes() : SVGLoader.createShapes(path);
           if (shapes.length)

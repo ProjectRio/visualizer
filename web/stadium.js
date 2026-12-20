@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { buildIsland, coastalSky, floodlights } from './island.js';
+import { buildJungle } from './jungle.js';
 import { buildGarden, gardenFinish, onCastle } from './garden.js';
 import { buildMeadow, fruitTreePoint } from './meadow.js';
 import { fieldLettering } from './markings.js';
@@ -259,7 +260,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   const glow = [];
   const pulsing = [];
   const lights = [];
-  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars, theme.surface === 'garden');
+  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars, theme.surface);
   const request = new AbortController();
   const park = theme.surface;
 
@@ -323,6 +324,9 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   }
 
   const meadow = park === 'meadow' && plan && json.Plan.authored;
+  const jungle = park === 'jungle' && plan && json.Plan.authored;
+  const jungleBoundary = [];
+  if (jungle) moundColor = new THREE.Color('#926a4c');
   const garden = park === 'garden' && plan && json.Plan.authored;
   const facade = { positions: [], colors: [], mow: [], finish: [], uvs: [] };
   if (garden) moundColor = new THREE.Color(theme.infield.mound);
@@ -340,9 +344,28 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     const tri = [pa, pb, pc].map(p => [p.Point.X, -p.Point.Y, p.Point.Z]); // y-down → y-up
     const key = COLLISION_TYPE_KEYS[collisionType & 0x0f];
     if (hideKeys.has(key)) return;
+    if (jungle && (key === 'back' || key === 'wall')) {
+      // The collision mesh seals both dugouts and both spillways. Keep
+      // those faces for raycasts and recess the visible wall behind the seats.
+      const rear = key === 'back' && tri.some(([, , z]) => z < 12);
+      for (const p of tri) {
+        const [, y, z] = p;
+        if (y >= 3 && y < 6 && z >= 12) rails.push(p);
+      }
+      const gate = tri.some((p) => p[1] > 6) && tri.every((p) => p[1] > 6 || p[1] < .1);
+      if (rear || gate) {
+        jungleBoundary.push(...tri[0], ...tri[1], ...tri[2]);
+        return;
+      }
+    }
     if (meadow && (key === 'back' || key === 'wall')) {
       const edge = tri.filter(p => Math.abs(p[1]) < .02);
       if (edge.length === 2) rails.push(edge);
+      return;
+    }
+    if (jungle && key === 'oob') {
+      // Retain the original out-of-play surfaces for replay raycasts only.
+      jungleBoundary.push(...tri[0], ...tri[1], ...tri[2]);
       return;
     }
     if (garden && (key === 'water' || key === 'foulLine')) return; // detailed pool and foul markers
@@ -381,7 +404,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
       if (moundColor && Math.abs(cx) < 4.72 && Math.abs(cz - 17.835) < 4.72 && tri.some(p => p[1] > 0)) {
         c = moundColor;
       }
-      finish = fieldSurface(park, c);
+      finish = jungle && c === moundColor ? 'platform' : fieldSurface(park, c);
     } else if (plan && park === 'island' && Math.abs(cz - 101.83) < .02 && cx < 0) {
       finish = 'board';
     } else if (plan && park === 'island' && cx < -6 && cx > -12 && cz > 102 && cz < 103 && tri.every(p => p[1] > 14.5)) {
@@ -390,6 +413,14 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
       // The continuous beach replaces the game's isolated shoreline patches.
       // Leave their indices intact for the raster and collision views.
       return;
+    } else if (jungle) {
+      if (key === 'water') {
+        c = new THREE.Color('#166877');
+        finish = 'river';
+      } else {
+        c = new THREE.Color('#806453');
+        finish = 'bank';
+      }
     } else if (garden) {
       const [ink, surface] = gardenFinish(tri, castle, key, c, normal);
       c = new THREE.Color(ink);
@@ -463,6 +494,14 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   base.renderOrder = -1000;
   base.castShadow = base.receiveShadow = shadows;
   group.add(base);
+  const volcano = jungle ? buildJungle(group, shadows, rails, surfaces) : null;
+  if (jungleBoundary.length) {
+    const collision = new THREE.BufferGeometry();
+    collision.setAttribute('position', new THREE.Float32BufferAttribute(jungleBoundary, 3));
+    const proxy = new THREE.Mesh(collision, baseMaterial);
+    proxy.visible = false;
+    base.add(proxy);
+  }
 
   // The ground beyond the collision data, so the park does not float in the
   // sky. theme.backdrop.sea makes it a glowing sea (lava) instead of land.
@@ -565,13 +604,13 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     group.traverse(obj => { if (obj.isInstancedMesh) obj.dispose(); });
     for (const light of lights) light.shadow.dispose();
   }
-  return { group, base, village, palace, gardenSurfaces: garden ? surfaces : null, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
+  return { group, base, village, palace, volcano, gardenSurfaces: garden ? surfaces : null, jungleSurfaces: jungle ? surfaces : null, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
 }
 
 /** Point the scene's sky, fog, and key lights at a theme (stream view). */
 export function applyEnvironment(scene, hemi, sun, theme) {
   if (scene.background?.dispose) scene.background.dispose();
-  scene.background = ['island', 'meadow', 'garden'].includes(theme.surface) ? coastalSky(!!theme.stars, theme.surface !== 'island') : makeSkyTexture(theme);
+  scene.background = ['island', 'meadow', 'garden', 'jungle'].includes(theme.surface) ? coastalSky(!!theme.stars, theme.surface !== 'island', theme.surface === 'jungle') : makeSkyTexture(theme);
   scene.fog = new THREE.FogExp2(new THREE.Color(theme.fog), theme.fogDensity);
   hemi.color.set(theme.hemi.sky);
   hemi.groundColor.set(theme.hemi.ground);

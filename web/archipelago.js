@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { parkBlend } from './park-blend.js';
-import { buildRelief, decks } from './relief.js';
+import { buildRelief, decks, northStream } from './relief.js';
 import { landmarks, toyPlatform } from './landmarks.js';
 
 export const destinations = {
@@ -18,6 +18,10 @@ export const destinations = {
   'Toy Field': [2.32, 26.35],
 };
 const SCALE = 46;
+// The jungle opens directly onto the island. Leave just enough separation
+// to keep the map below the pitch, also when baking down to the miniature.
+const defaultClearance = 0.52;
+const clearance = (name) => (name === 'DK Jungle' ? 0.08 : defaultClearance);
 
 // Build static scenery in one batch, one more per selectable park. Bake the
 // sunlight into vertex colors and the soft contact shadows into the SVG atlas.
@@ -92,7 +96,10 @@ function scenery(ctx, { height, inland }) {
     geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
     vertices = [];
     colors = [];
-    return new T.Mesh(geometry, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }));
+    return new T.Mesh(
+      geometry,
+      new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false }),
+    );
   }
   let seed = 543;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -206,7 +213,7 @@ function scenery(ctx, { height, inland }) {
     [17.4, 12.7, 1.15],
     [-6.1, -7.6, 1.18],
     [-4.6, -10.45, 1.27],
-    [1.25, -9.87, 1.4],
+    [1.86, -9.87, 1.4],
     [4.15, -2.2, 1.13],
   ])
     tree(x, z, s, true);
@@ -378,7 +385,7 @@ function miniature(name, { vertices, indices }) {
     }),
   );
   const [x, z] = destinations[name];
-  mesh.position.set(x, decks[name] + 0.52 / SCALE, z);
+  mesh.position.set(x, decks[name] + clearance(name) / SCALE, z);
   mesh.name = name;
   mesh.rotation.y = bearing(name);
   mesh.scale.setScalar(1 / SCALE);
@@ -425,6 +432,10 @@ function trailDistances(svg) {
   const length = beach.getTotalLength();
   for (let d = 0; d < length; d += 0.38)
     segment(beach.getPointAtLength(d), beach.getPointAtLength(d + 0.05), 1);
+  // The northern stream can share the southern boardwalk's distance
+  // channel. Both are filtered with the same subpixel edge treatment.
+  const outlet = (run) => ({ x: northStream(run), y: -7.57 - run });
+  for (let i = -4; i < 158; i++) segment(outlet(i / 20), outlet((i + 1) / 20), 1);
   const texture = new T.DataTexture(data, size, size, T.RGFormat);
   texture.minFilter = texture.magFilter = T.LinearFilter;
   texture.needsUpdate = true;
@@ -463,13 +474,12 @@ function ocean(texture, trails, geometry) {
       uniform sampler2D atlas, trails;
       uniform float time,daylight,reveal,approach,meadow;
       varying vec2 point; varying vec3 eye; varying vec3 slope; varying float altitude;
-      vec3 pathColor(vec3 base, vec2 p, float scale, float coverage) {
-        vec2 d = texture2D(trails,(p+vec2(0.,6.))/32.+.5).rg * .35;
+      vec3 pathColor(vec3 base, vec2 p, vec2 d, float scale, float coverage) {
         float aa = clamp(.62*fwidth(d.r),.0012,.105);
         float sand = 1.-smoothstep(.195-aa,.195+aa,d.r);
         float shoulder = 1.-smoothstep(.232-aa,.232+aa,d.r);
-        float boardwalk = (1.-smoothstep(.14-aa,.14+aa,d.r))*(1.-smoothstep(.25,.32,d.g));
-        float studs = (1.-smoothstep(.06-aa,.06+aa,d.g))*(1.-smoothstep(.06,.17,scale));
+        float boardwalk = step(0.,p.y)*(1.-smoothstep(.14-aa,.14+aa,d.r))*(1.-smoothstep(.25,.32,d.g));
+        float studs = step(0.,p.y)*(1.-smoothstep(.06-aa,.06+aa,d.g))*(1.-smoothstep(.06,.17,scale));
         vec3 trail = mix(vec3(1.,.734,.301),vec3(.74,.413,.141),boardwalk);
         trail *= 1.-.1*smoothstep(.105,.205,d.r);
         trail = mix(trail,vec3(1.,.87,.63),studs);
@@ -482,7 +492,8 @@ function ocean(texture, trails, geometry) {
         vec2 uv=vec2(p.x,-p.y)/64.+.5;
         vec4 land=texture2D(atlas,uv);
         float scale=max(fwidth(p.x),fwidth(p.y));
-        land.rgb=pathColor(land.rgb,p,scale,land.a);
+        vec2 distances=texture2D(trails,(p+vec2(0.,6.))/32.+.5).rg*.35;
+        land.rgb=pathColor(land.rgb,p,distances,scale,land.a);
         // Break up reflections at three scales, fading each before it aliases.
         vec2 q=p+.16*vec2(sin(p.y*1.27+time),cos(p.x*.91+.31*p.y));
         float waves=sin(q.y*4.+sin(q.x*.93+time))+cos(q.y*9.+1.4*sin(p.x*2.-time)+time);
@@ -507,6 +518,23 @@ function ocean(texture, trails, geometry) {
         float breaker=sin(p.y*8.+waves+time*1.8);
         water+=.055*(1.+breaker)*smoothstep(.07,.45,land.a)*(1.-smoothstep(.54,.97,land.a))*(1.-fade);
         vec3 rgb=mix(water,terra,land.a*(1.-fade));
+        // Follow the low ground to the ocean. Resolve the narrow banks
+        // in screen space even when the entire island fits in the view.
+        float run=-13.57-p.y;
+        float edge=distances.g;
+        float softness=clamp(fwidth(edge)*.63,.002,.114);
+        if(run>-.18 && run<7.55 && edge<.29) {
+          float w=.072+.016*smoothstep(3.8,6.7,run);
+          float shallow=smoothstep(4.,7.,run);
+          float ink=smoothstep(-.18,.03,run)*(1.-smoothstep(6.6,7.48,run));
+          float foam=sin(39.*run-time*4.+sin(83.*edge+run*16.)+sin(p.x*57.));
+          vec3 creek=mix(vec3(.009,.066,.085),vec3(.016,.29,.43),smoothstep(0.,3.9,run));
+          creek=mix(creek,water,shallow);
+          creek*=1.+.13*foam*(1.-smoothstep(.016,.065,scale));
+          float bank=1.-smoothstep(w+.022-softness,w+.048+softness,edge);
+          vec3 shore=mix(vec3(.036,.14,.07),creek,shallow);
+          rgb=mix(rgb,mix(shore,creek,1.-smoothstep(w-softness,w+softness,edge)),ink*bank);
+        }
         rgb=mix(rgb,vec3(.07,.40,.68),fade*.72);
         rgb=mix(rgb,vec3(.18,.56,.81),approach*smoothstep(650.,2200.,length(eye)));
         rgb=mix(rgb,vec3(.6,.9,.98),smoothstep(42.,105.,length(p)));
@@ -591,7 +619,7 @@ export async function buildArchipelago() {
 
     group.position.set(
       (cos * x - sin * z) * SCALE,
-      -0.52 - decks[name] * SCALE,
+      -clearance(name) - decks[name] * SCALE,
       42 + (sin * x + cos * z) * SCALE,
     );
     group.visible = intro > 0;
@@ -616,7 +644,9 @@ export async function buildArchipelago() {
       mesh.visible = distance > 175 && (key !== name || distance >= DETAIL_LIMIT);
       // Stay at exact scale through the handoff. Allow small optical
       // enlargement only when all parks are reduced to map symbols.
-      mesh.scale.set((1 + 0.15 * high) / SCALE, (1 + 0.4 * high) / SCALE, (1 + 0.15 * high) / SCALE);
+      // Keep the narrow jungle stream aligned to the cut in the island.
+      const growth = key === 'DK Jungle' ? 0 : high;
+      mesh.scale.set((1 + 0.15 * growth) / SCALE, (1 + 0.4 * growth) / SCALE, (1 + 0.15 * growth) / SCALE);
     }
     // The controls retain their field-space orbit. Use a second camera so
     // changing the park at full zoom leaves every island in the same pixel.
@@ -625,7 +655,7 @@ export async function buildArchipelago() {
     camera.fov = T.MathUtils.lerp(source.fov, 35, transition);
     camera.updateProjectionMatrix();
     target.copy(focus).lerp(projected.set(0, 0, 42), transition);
-    target.y += (0.6 - decks[name]) * SCALE * pan;
+    target.y += ((0.6 - decks[name]) * SCALE + defaultClearance - clearance(name)) * pan;
     target.x += (cos * x - sin * (z - 6.9)) * SCALE * pan;
     target.z += (sin * x + cos * (z - 6.9)) * SCALE * pan;
     dir.copy(source.position).sub(focus).normalize();

@@ -52,9 +52,29 @@ const kinds = [
   'gardenWall',
   'limestone',
   'pool',
+  'platform',
+  'bank',
+  'soil',
+  'wetSoil',
+  'cascade',
+  'basalt',
+  'staves',
+  'lumber',
+  'rimWood',
+  'shelf',
+  'baseWood',
+  'millstone',
 ];
 
 export function fieldSurface(park, style, id) {
+  if (park === 'jungle') {
+    if (['pads', 'mound', 'plate'].includes(id)) return 'platform';
+    if (id === 'rings' || id === 'inset') return 'platform';
+    if (id === 'bark') return 'rimWood';
+    if (id === 'earth') return 'soil';
+    if (id === 'banks') return 'wetSoil';
+    if (id) return 'plain';
+  }
   if (park === 'garden') {
     if (['descending', 'ascending', 'horizontal', 'vertical', 'coping'].includes(id)) return id;
     if (id === 'terraces') return 'stone';
@@ -197,10 +217,154 @@ const gardenPatterns = `
   }
 `;
 
-const patterns = (garden) => `
+const junglePatterns = `
+  if (kind == 45) {
+    vec2 q = rioPanel;
+    float r = length(q);
+    float joint = abs(q.x+.31*q.y);
+    float cut = min(abs(r-5.52),abs(r-7.61));
+    float groove = 1.-smoothstep(.06,.28,min(joint,cut));
+    float fleck = grain(q*2.5)+.64*grain(q*6.5);
+    return c*(.89+.36*fleck+.29*grain(q*.7))*(1.-groove*.58);
+  }
+  if (kind == 44) {
+    float l = grain(p*vec2(16.,1.7));
+    return c*(.93+.4*l+.21*grain(p*vec2(5.,.58))-.34*seam(p.x/.29,.036));
+  }
+  if (kind == 34 || kind == 40 || kind == 41 || kind == 42) {
+    // Run the grain along the local boards, including each mitred rim.
+    vec2 wood = rioPanel;
+    float shade = 1.;
+    if (kind == 34) {
+      vec2 pad = abs(p.x)>10. ? vec2(abs(p.x)-18.797,p.y-19.445) : p;
+      wood = abs(p.x)>10. ? vec2(pad.x-pad.y,pad.x+pad.y)*.707107 : p.y>30. ? p.yx : p;
+      float board = wood.x/(p.y<8. ? .62 : p.y<25. && abs(p.x)<10. ? .85 : .68);
+      shade += .32*grain(vec2(floor(board)+.5,3.5))-.29*seam(board,.022);
+    } else if (kind == 42) {
+      bool corner = abs(p.x)>10.;
+      bool home = !corner && p.y<8.;
+      vec2 center = corner ? vec2(18.797,19.445) : vec2(0.,home?0.:p.y>30.?38.789:17.828);
+      vec2 q = vec2(abs(p.x),p.y)-center;
+      float sides = home ? 40. : 16.;
+      float stepAngle = 6.2831853/sides;
+      float angle = atan(q.y,q.x)/stepAngle;
+      float r = length(q)*cos((fract(angle)-.5)*stepAngle)/cos(.5*stepAngle);
+      float inner = home ? 4.79 : center.y==17.828 ? 4.11 : 3.06;
+      float width = home ? .95 : center.y==17.828 ? .65 : .69;
+      wood = vec2(r, angle*1.6);
+      shade += .25*grain(vec2(floor(angle),1.))-.48*seam(angle,.014)
+          -.36*seam((r-inner)/width,.06);
+    } else if (kind == 40) {
+      if (wood.x < 0.) {
+        float sheen = pow(abs(sin(wood.x*6.2831853+.9)),12.);
+        return c*(1.24+1.08*sheen+.17*grain(wood*vec2(47.,1.))) + vec3(.064,.074,.074);
+      }
+      if (wood == vec2(0.)) return c;
+      shade -= .77*seam(wood.x,.037);
+      wood.x *= 1.8;
+    }
+    float warp = grain(wood*vec2(1.2,.5));
+    wood.x += .105*warp+.04*grain(wood*vec2(4.,.8));
+    float fibers = .45*grain(wood*vec2(5.3,.6))+.38*grain(wood*vec2(18.,1.7))
+                 +.21*grain(wood*vec2(44.,4.));
+    return c*max(.12, shade+fibers+.21*warp);
+  }
+  // The narrow return at the foot of the dugouts meets the grass.
+  if (kind == 43 && rioP.y <= 0. && rioP.y > -.1 && length(p-vec2(0.,10.)) < 44.) kind = 12;
+  if (kind == 35 || kind == 43) {
+    // Cut banks have ledges, a broken vertical grain and a mossy foot.
+    float y = rioP.y;
+    vec2 face = vec2(atan(p.x,p.y-42.)*54., y);
+    if (kind == 43) face = p;
+    float mass = grain(face*vec2(.38,.56));
+    float ledge = grain(face*vec2(1.29,4.7)+mass*.68);
+    float fleck = grain(face*vec2(2.4,8.)+ledge*.65);
+    float light = .94+.85*mass+.64*ledge+.48*fleck+.23*grain(face*11.);
+    if (kind == 43) {
+      float shade = smoothstep(4.,9.,length(vec2(abs(p.x)-32.54,p.y-100.63)));
+      // Mute the grain as the soil blends into the grassy slopes.
+      float grass = smoothstep(-.025,.046,c.g-c.r+.014*mass);
+      float bank = smoothstep(46.,60.,-p.x-.36*p.y+5.*mass+2.*ledge);
+      c = mix(c,vec3(.056,.126,.028),bank*(1.-grass));
+      return c*mix(light,.96+.25*mass+.18*ledge,grass)*mix(.38,1.,shade);
+    }
+    float crack = grain(vec2(face.x*1.58+.57*mass+.43*ledge+.18*fleck+y*.22,y*.47));
+    float split = smoothstep(.23,.46,crack+.17*fleck);
+    light *= (1.-.63*split)*(.69+.39*smoothstep(.1,2.7,y));
+    vec3 rock = mix(c,vec3(.086,.048,.039),smoothstep(3.1,3.78,y+.56*mass));
+    float moss = 1.-smoothstep(-.21,1.04,y+.81*mass+.52*fleck);
+    return mix(rock,vec3(.11,.143,.072),moss*.84)*max(.15,light);
+  }
+  if (kind == 12 || kind == 36 || kind == 37) {
+    // Ground and inlay use the same colours on the measured boundary.
+    // The sign comes from the SVG triangles, including the grass islands.
+    vec2 field = vec2(-p.x,p.y);
+    vec2 distances = texture2D(soilEdge,(field+vec2(48.,20.))/vec2(96.,128.)).rg;
+    float d = (kind == 12 ? -1. : 1.) * distances.r * 2.5;
+    float mottle = grain(field*.68);
+    float blades = grain(field*3.8);
+    float dirt = smoothstep(-1.32,1.32,d + mottle*1.55 + blades*.68);
+    // Broad shafts of light fall across third base and the centre-field bank.
+    vec2 ray = vec2(field.x-.48*field.y,field.y);
+    float pool = smoothstep(-.22,.49,grain(ray*vec2(.083,.045))+.23*grain(field*.19));
+    float light = .56+.63*pool+.23*grain(field*.19)+.21*mottle+.17*blades;
+    vec3 turf = jungleGrass*vec3(.82,.77,.88)*(.94+.37*grain(field*13.));
+    vec3 earth = jungleDirt*(.93+.19*grain(field*1.8)+.2*grain(field*8.));
+    // Wet soil gets darker towards the current.
+    if (kind == 37) {
+      earth = mix(earth,c*.72,smoothstep(.0,.92,d));
+      earth = mix(vec3(.019,.043,.035),earth,smoothstep(-.07,.21,distances.g+.09*mottle));
+    }
+    // Shade under the tree line, with a broken edge over deep outfield.
+    float shade = smoothstep(61.,100.,length(field-vec2(0.,9.))+10.*grain(field*.1));
+    return mix(turf,earth,dirt)*light*(1.-.34*shade);
+  }
+  if (kind == 39) {
+    vec2 uv = vec2(p.x + .38*p.y, rioP.y-.39*p.y);
+    float fold = grain(uv*.29);
+    float seamNoise = grain(uv*1.15+fold*1.55);
+    float stone = .87+.4*fold+.3*seamNoise+.19*grain(uv*3.4)+.28*grain(vec2(p.x-p.y,rioP.y)*1.5);
+    return mix(c,vec3(.26,.35,.44),.19)*stone;
+  }
+  if (kind == 38) {
+    vec2 flow = rioPanel - vec2(0., t*.62);
+    float veil = grain(flow*vec2(11.,16.));
+    float strands = grain(flow*vec2(35.,19.)+vec2(veil,0.));
+    float froth = smoothstep(.0,.39,strands*.84+veil+.11);
+    float foam = smoothstep(.82,.98,rioPanel.y+strands*.12);
+    return mix(c*vec3(.42,.5,.57),vec3(.94,1.,1.),max(froth,foam));
+  }
+  if (kind == 6) {
+    // Undo the field mirror. The along-stream coordinate increases
+    // from the falls through left field and out at the first-base gate.
+    vec2 q = vec2(-p.x,p.y-57.);
+    float along = dot(q,vec2(.83,-.557));
+    float bend = -4.6 + 9.95*smoothstep(-28.,24.,along)
+                     - 11.6*smoothstep(22.,57.,along) + 3.7*smoothstep(56.,75.,along)
+                     - .94*max(0.,along-82.);
+    float across = dot(q,vec2(.557,.83))-bend;
+    // The outlet has its own curving centreline past the bridge.
+    vec2 uv = mix(vec2(along,across),rioPanel,smoothstep(46.,63.,q.x));
+    uv.x -= 2.7*t;
+    float eddy = grain(uv*vec2(.44,1.12));
+    float wake = grain(uv*vec2(.83,3.6)+vec2(0.,eddy*1.35));
+    float stones = grain(q*1.76);
+    vec3 current = c*(.71+.42*eddy+.36*wake+.51*stones)+vec3(.046,.098,.094)*smoothstep(.29,.56,wake+.31*eddy);
+    vec2 st = (q+vec2(48.,77.))/vec2(96.,128.);
+    float edge = texture2D(soilEdge,st).g;
+    float depth = smoothstep(-.09,.36,edge+.09*stones+.05*wake);
+    depth = max(depth,smoothstep(.47,.5,abs(st.x-.5)));
+    // Dappled shade darkens the stream as it passes under the crowns.
+    float shade = smoothstep(71.,124.,q.x+16.*grain(p*.31));
+    return mix(vec3(.019,.043,.035),current,depth)*(1.-.66*shade);
+  }
+`;
+
+const patterns = (garden, jungle) => `
 uniform sampler2D rioNoise;
 uniform float rioTime;
 uniform bool rioNight;
+${jungle ? 'uniform sampler2D soilEdge; uniform vec3 jungleGrass; uniform vec3 jungleDirt;' : ''}
 varying vec3 rioP;
 varying vec2 rioPanel;
 varying float rioKind;
@@ -218,6 +382,7 @@ vec3 finishSurface(vec3 c) {
   int kind = int(rioKind + .5);
   if (kind == 0) return c;
   ${garden ? gardenPatterns : ''}
+  ${jungle ? junglePatterns : ''}
   if (kind == 22 || kind == 23) {
     if (kind == 23) {
       // A narrow kraft edge around each cut panel and a pale folded lip.
@@ -349,9 +514,7 @@ vec3 finishSurface(vec3 c) {
     return c * (.94 + .18*cos(p.x*.09) + .12*cos(p.y*.19)) + vec3(.012,.02,.06);
   }
   float detail = .18*grain(p*3.5) + .28*grain(p*17.) + .075*grain(p*.65);
-  if (kind == 12) {
-    c *= 1.4 + detail*1.7 + .39*grain(p*.18);
-  } else if (kind == 18) {
+  if (kind == 18) {
     c *= 1. + detail;
   } else if (kind == 15) {
     // Mottled, continuous meadow under the diamond and the cut-grass motif.
@@ -366,17 +529,68 @@ vec3 finishSurface(vec3 c) {
 }
 `;
 
-export function createSurfaces(islandNight = false, garden = false) {
+// Cache the distance to the SVG soil contours in quarter-metre cells.
+// Only visit a 2.5 m strip around each segment. No per-frame path work.
+function soilDistances(paths, banks = []) {
+  const width = 384,
+    height = 512,
+    band = 10;
+  const data = new Uint8Array(width * height * 2).fill(255);
+  for (const [i, path] of [...paths, ...banks].entries()) {
+    // The two river strips run in opposite directions along the grass.
+    // Red stores distance to grass, green to the water edge.
+    const bank = i - paths.length;
+    const points = path
+      .getPoints()
+      .map((p) => p.clone().add(new THREE.Vector2(48, 20)).multiplyScalar(4).subScalar(0.5));
+    let a = points.at(-1);
+    for (const b of points) {
+      const dx = b.x - a.x,
+        dy = b.y - a.y,
+        length2 = dx * dx + dy * dy;
+      const wet = (bank === 0 && dx > 0) || (bank === 1 && dx < 0);
+      if (!length2) {
+        a = b;
+        continue;
+      }
+      const left = Math.max(0, Math.floor(Math.min(a.x, b.x)) - band);
+      const top = Math.max(0, Math.floor(Math.min(a.y, b.y)) - band);
+      const right = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x)) + band);
+      const bottom = Math.min(height - 1, Math.ceil(Math.max(a.y, b.y)) + band);
+      for (let y = top; y <= bottom; y++)
+        for (let x = left; x <= right; x++) {
+          const u = x - a.x,
+            v = y - a.y;
+          const t = THREE.MathUtils.clamp((u * dx + v * dy) / length2, 0, 1);
+          const r = Math.sqrt((u - t * dx) ** 2 + (v - t * dy) ** 2);
+          const k = 2 * (y * width + x) + Number(wet);
+          data[k] = Math.min(data[k], Math.round((r * 255) / band));
+        }
+      a = b;
+    }
+  }
+  const texture = new THREE.DataTexture(data, width, height, THREE.RGFormat);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function createSurfaces(islandNight = false, park) {
   const time = { value: 0 };
   const tile = noiseTile();
-  const shaderPatterns = patterns(garden);
+  const soilEdge = { value: null },
+    jungleGrass = { value: new THREE.Color() },
+    jungleDirt = { value: new THREE.Color() };
+  const shaderPatterns = patterns(park === 'garden', park === 'jungle');
   function shade(material, kind) {
     // A constant attribute for a vector layer, per-triangle data for the bowl.
     const mode = kind ? kinds.indexOf(kind) : -1;
-    material.customProgramCacheKey = () => 'rio-surface-' + mode + (garden ? '-garden' : '');
+    material.customProgramCacheKey = () =>
+      'rio-surface-' + mode + (['garden', 'jungle'].includes(park) ? '-' + park : '');
     material.onBeforeCompile = (shader) => {
       shader.uniforms.rioNoise = { value: tile };
       shader.uniforms.rioTime = time;
+      if (park === 'jungle') Object.assign(shader.uniforms, { soilEdge, jungleGrass, jungleDirt });
       shader.uniforms.rioNight = { value: islandNight };
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -395,7 +609,7 @@ export function createSurfaces(islandNight = false, garden = false) {
         #include <begin_vertex>
         rioP = (modelMatrix * vec4(position,1.)).xyz;
         rioKind = ${mode < 0 ? 'finish' : mode.toFixed(1)};
-        rioPanel = ${mode < 0 || kind === 'cardboard' || kind === 'boxwood' || (mode >= 24 && mode <= 27) ? 'uv' : 'rioP.xz'};
+        rioPanel = ${mode < 0 || kind === 'cardboard' || kind === 'boxwood' || kind === 'cascade' || kind === 'river' || kind === 'staves' || kind === 'lumber' || kind === 'millstone' || (mode >= 24 && mode <= 27) ? 'uv' : 'rioP.xz'};
       `,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -408,12 +622,18 @@ export function createSurfaces(islandNight = false, garden = false) {
   }
   return {
     shade,
+    setSoilEdge(paths, banks, grass, dirt, tint) {
+      soilEdge.value = soilDistances(paths, banks);
+      jungleGrass.value.setStyle(grass).multiply(tint);
+      jungleDirt.value.setStyle(dirt).multiply(tint);
+    },
     id: (kind) => kinds.indexOf(kind),
     update(ms) {
       time.value = ms / 1000;
     },
     dispose() {
       tile.dispose();
+      soilEdge.value?.dispose();
     },
   };
 }

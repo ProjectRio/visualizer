@@ -13,7 +13,7 @@ try {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      body: (await response.text()) + '\nwindow.zoomTest=()=>({hr,explore,map,DETAIL_LIMIT});',
+      body: (await response.text()) + '\nwindow.zoomTest=()=>({hr,explore,map,DETAIL_LIMIT,gameCamera});',
     });
   });
   await page.goto(base + '/studio.html');
@@ -56,7 +56,68 @@ try {
         3600,
       ].sort((a, b) => a - b);
       const frames = [];
-      const { village, palace } = hr._stadiumBuild;
+      const { village, palace, volcano } = hr._stadiumBuild;
+      if (name === 'DK Jungle') {
+        const { position, target } = window.zoomTest().gameCamera(name);
+        hr.controls.target.fromArray(target);
+        hr.camera.position.fromArray(position);
+        explore(0);
+        hr.world.updateMatrixWorld(true);
+        const eye = new T.Vector3(...position);
+        const trees = hr._stadiumBuild.group.getObjectsByProperty('name', 'jungle-canopy');
+        if (!trees.some((tree) => tree.visible)) throw Error('Missing tree line in game view');
+        for (const spot of [[0, 0, 0], [-19, 0, 19], [19, 0, 19], [0, 0, 97]]) {
+          const line = new T.Vector3(...spot).sub(eye);
+          const ray = new T.Raycaster(eye, line.clone().normalize(), 0, line.length());
+          if (ray.intersectObjects(trees).length) throw Error('Canopy blocks the game camera');
+        }
+        const park = hr._stadiumBuild.group;
+        const bounds = (name) => {
+          const part=park.getObjectByName(name);
+          part.geometry.computeBoundingBox();
+          return part.geometry.boundingBox.clone().applyMatrix4(part.matrix);
+        };
+        const falls = bounds('jungle-falls');
+        if (Math.abs(falls.min.z - 85.82)>.04 || Math.abs(falls.max.z-110.22)>.04 ||
+            Math.abs(falls.max.y-22.3)>.01 || falls.min.y!==0)
+          throw Error('Waterfalls no longer meet the pool at the measured positions');
+        const channel = bounds('jungle-pool');
+        if (channel.max.x < 124 || channel.min.z > -14 || channel.min.y > -6)
+          throw Error('Downstream channel ends above the lower bend');
+        const water = park.getObjectByName('jungle-pool').geometry.attributes.position;
+        const span = i => Math.hypot(water.getX(i)-water.getX(i+1),water.getZ(i)-water.getZ(i+1));
+        const mouth = water.count - 2;
+        if (Math.abs(span(mouth)-6) > .1 || span(mouth-12) < 10) throw Error('Expected a tapered bend under the trees');
+        const wheel = bounds('jungle-wheel');
+        if (Math.abs(wheel.getCenter(new T.Vector3()).x + 68.895) > .01)
+          throw Error('Millstone shifted from left field');
+        const banner = bounds('jungle-banner');
+        if (Math.abs(banner.max.x-13.65)>.01 || banner.min.y!==9.5 || banner.max.z!==111.5)
+          throw Error('Banner shifted off the centre-field ropes');
+        const launchers = hr._stadiumBuild.group.getObjectsByProperty('name', 'barrel-launcher');
+        if (launchers.length !== 2) throw Error('Missing barrel launcher');
+        for (const launcher of launchers) {
+          const frame = launcher.getObjectByName('launcher-carriage');
+          const extent = new T.Box3().setFromObject(frame, true);
+          if (Math.abs(extent.min.y-3.35)>.02 || extent.max.y < 12.4 || extent.max.y > 13)
+            throw Error('Barrel support displaced from its bank');
+          const mouth = launcher.getObjectByName('muzzle');
+          const direction = mouth.getWorldDirection(new T.Vector3());
+          const center = mouth.getWorldPosition(new T.Vector3());
+          // Both axes must cross the centre line inside the field.
+          const crossZ = center.z - center.x * direction.z / direction.x;
+          if (direction.z >= 0 || center.x * direction.x >= 0 || Math.abs(crossZ - 68.089) > .01 ||
+              Math.abs(Math.abs(direction.x) + direction.z) > .001 ||
+              Math.abs(direction.y - .391) > .01 || Math.abs(center.y - 15.38) > .06)
+            throw Error('Barrel launcher misses the cross-field rest pose');
+        }
+        if (!volcano?.getObjectByName('crater')) throw Error('Missing jungle peak');
+        mini.geometry.computeBoundingBox();
+        const rim = volcano.getObjectByName('crater').geometry;
+        rim.computeBoundingBox();
+        if (Math.abs(mini.geometry.boundingBox.max.y - rim.boundingBox.max.y * 2.83) > .01)
+          throw Error('Volcano height mismatch at handoff');
+      }
       if (name === 'Peach Garden') {
         if (!palace || !palace.getObjectByName('palace-trim')) throw Error('Missing palace');
         // The miniature must include the same central spire at the final scale.
@@ -117,6 +178,25 @@ try {
         hr.camera.position.set(0, 80, -142).setLength(d).add(hr.controls.target);
         hr.camera.lookAt(hr.controls.target);
         const camera = explore(0);
+        if (volcano) {
+          if (d === 430 || d === DETAIL_LIMIT || d === 3600) {
+            // Check the real island triangles, not just the nominal deck height.
+            const sea = map.group.children.find(o => o.material?.uniforms?.atlas);
+            const below = new T.Raycaster();
+            const groundAt = (x,z) => {
+              below.set(new T.Vector3(-x,40,z), new T.Vector3(0,-1,0));
+              return below.intersectObject(sea)[0].point.y;
+            };
+            const deck = groundAt(0,0);
+            if (Math.abs(deck+.08) > .002) throw Error('Jungle deck height mismatch '+[d,deck]);
+            for (const [x,z] of [[61,11],[68,2],[76,-4],[87,-8],[96,-9],[106,-6],[113,-2],[119,5],[122,13]]) {
+              if (groundAt(x,z) >= -3.15) throw Error('Island covers the stream at '+[x,z,d]);
+            }
+          }
+          const foot = volcano.position.z - 27 * volcano.scale.z;
+          if (Math.abs(foot - 105) > .001 || volcano.rotation.y) throw Error('Volcano shifted at ' + d);
+          if (d >= BLEND_START && volcano.getObjectByName('steam').visible) throw Error('Steam past blend');
+        }
         if (palace) {
           const t = T.MathUtils.smoothstep(d, 185, 785);
           if (palace.rotation.y || palace.position.z !== 87.6 || Math.abs(palace.scale.y - (1 + 1.55*t)) > 1e-5)

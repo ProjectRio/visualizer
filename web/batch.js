@@ -16,7 +16,11 @@ export function batch(fence = false) {
     } else geo.deleteAttribute('uv');
     const c = new T.Color(color),
       attr = new T.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3);
-    for (let i = 0; i < attr.count; i++) attr.setXYZ(i, c.r, c.g, c.b);
+    const tint = geo.getAttribute('color');
+    for (let i = 0; i < attr.count; i++) {
+      if (tint) attr.setXYZ(i, c.r * tint.getX(i), c.g * tint.getY(i), c.b * tint.getZ(i));
+      else attr.setXYZ(i, c.r, c.g, c.b);
+    }
     geo.setAttribute('color', attr);
     pieces.push(geo);
   }

@@ -53,7 +53,7 @@ def game_pos(p):
 
 
 def yaw(p):
-    """The table's Y rotation in degrees (the editor negates it for its viewer)."""
+    """Reflect the editor rotation into the field coordinate system."""
     return round(-p["rot"] % 360, 3)
 
 
@@ -203,6 +203,11 @@ def build(name, place, coll, ref_dir):
         M["barrel"] = mesh(coll, name, 20)        # 0x60: half speed kept
         M["klaptrap"] = mesh(coll, name, 22)      # 0x61: half speed kept
         for i, p in enumerate(inst["8"]):
+            # Older placement dumps predate the control transform in fn_3_F5C30.
+            # Normalise those dumps before using the editor-space pose.
+            if p["pos"][1] < 0:
+                x, y, z = p["pos"]
+                p = dict(p, pos=[x, -y, z], rot=-p["rot"])
             # handleBarrelFiring (sta_c5.c:1001): target clamped to 52-68 m from home
             H({"id": f"cannon-{i}", "kind": "cannon", "pos": game_pos(p), "yaw": yaw(p),
                "barrel": {"startY": 16.5, "vy": 0.7, "gravity": 0.044, "bounce": 0.5, "tStep": 0.0042,

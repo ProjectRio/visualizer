@@ -6,7 +6,8 @@ import { buildInfield } from './diamond.js';
 
 export function buildPark(json, theme, options = {}) {
   const built = buildStadium(json, theme, options);
-  const hazards = buildHazards(json.Park, theme, { ...options, gardenSurfaces: built.gardenSurfaces });
+  const { gardenSurfaces, jungleSurfaces } = built;
+  const hazards = buildHazards(json.Park, theme, { ...options, gardenSurfaces, jungleSurfaces });
   built.group.add(hazards.group);
   if (built.village) {
     const sails = hazards.group.getObjectByName('mill-sails');
@@ -15,7 +16,7 @@ export function buildPark(json, theme, options = {}) {
   }
   built.glow.push(...hazards.glow);
   built.pulsing.push(...hazards.pulsing);
-  const boxes = buildInfield(built.group, json, theme, options);
+  const boxes = buildInfield(built.group, json, theme, { ...options, jungleSurfaces });
   hazards.update(0);
   return { ...built, hazards, boxes };
 }

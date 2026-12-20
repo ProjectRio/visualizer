@@ -24,6 +24,8 @@
 // the x-flipped world group.
 
 import * as THREE from 'three';
+import { launcherCarriage, riverPatrol } from './jungle.js';
+import { batch } from './batch.js';
 import { gardenFountain, gardenHedge } from './garden.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -40,34 +42,6 @@ function mesh(geo, material, shadows) {
   const m = new THREE.Mesh(geo, material);
   m.castShadow = m.receiveShadow = !!shadows;
   return m;
-}
-
-// A square canvas with one glyph or word on it, for blocks and panels.
-function labelTexture(text, { bg, fg, border = null, size = 128, font = 700 } = {}) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, size, size);
-  if (border) {
-    ctx.strokeStyle = border;
-    ctx.lineWidth = size * 0.08;
-    ctx.strokeRect(size * 0.04, size * 0.04, size * 0.92, size * 0.92);
-  }
-  ctx.fillStyle = fg;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  let px = size * 0.7;
-  ctx.font = `${font} ${px}px "Arial Rounded MT Bold", "Trebuchet MS", sans-serif`;
-  const width = ctx.measureText(text).width;
-  if (width > size * 0.8) {
-    px *= (size * 0.8) / width;
-    ctx.font = `${font} ${px}px "Arial Rounded MT Bold", "Trebuchet MS", sans-serif`;
-  }
-  ctx.fillText(text, size / 2, size / 2 + px * 0.04);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 function starShape(outer, inner) {
@@ -882,66 +856,189 @@ function buildFountain(spec, { gardenSurfaces }) {
   };
 }
 
-// DK Jungle's barrel cannons: a banded barrel lying on its side at the back of
-// the field, its open end toward the plate.
-function buildCannon(spec, { shadows }) {
+// Entry 26 section 8. Distances along the tube are relative to the
+// midpoint between its end hoops, independent of the actor's pivot.
+function buildCannon(spec, { shadows, jungleSurfaces }) {
   const g = new THREE.Group();
-  const wood = mat('#c98f3e');
-  const band = mat('#aab0b6', { metalness: 0.5, roughness: 0.45 });
   const tube = new THREE.Group();
-  // staves bulge in the middle: two tapered halves
-  for (const sy of [-1, 1]) {
-    const half = mesh(new THREE.CylinderGeometry(sy > 0 ? 2.25 : 2.75, sy > 0 ? 2.75 : 2.25, 3.3, 14), wood, shadows);
-    half.position.y = sy * 1.65;
-    tube.add(half);
+  const barrel = batch(true);
+  const sides = 16;
+  // The bore tapers in light towards the recessed back. Keep the metal
+  // and staves together, with local grain coordinates only on the wood.
+  function band(lo, hi, r0, r1, color, inside = false) {
+    const geo = new THREE.CylinderGeometry(r1, r0, hi - lo, sides, 1, true);
+    const { position, uv } = geo.attributes;
+    const colors = [];
+    for (let i = 0; i < position.count; i++) {
+      const u = uv.getX(i);
+      const reflection = Math.cos(TAU * (u - 0.24)) ** 8;
+      const value = (0.68 + 0.59 * reflection) * (inside && !uv.getY(i) ? 0.52 : 1);
+      colors.push(value, value, value);
+      uv.setXY(i, u - 2, uv.getY(i));
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    barrel.put(geo, color, 0, (hi + lo) / 2, 0);
   }
-  const hoopGeo = new THREE.TorusGeometry(1, 0.2, 6, 18);
-  for (const [y, r] of [[-3.1, 2.32], [-1.2, 2.72], [1.2, 2.72], [3.1, 2.32]]) {
-    const hoop = mesh(hoopGeo, band, false);
-    hoop.rotation.x = Math.PI / 2;
-    hoop.scale.set(r, r, 1.6);
-    hoop.position.y = y;
-    tube.add(hoop);
+  for (let i = 0; i < sides; i++) {
+    const wood = ['#c4823d', '#b77433', '#cf8c43', '#c07b35'][i % 4];
+    for (const [lo, hi, r0, r1] of [
+      [-4.96, -2.48, 4.28, 5.28],
+      [-1.7, 1.7, 5.42, 5.42],
+      [2.48, 4.96, 5.28, 4.28],
+    ]) {
+      const stave = new THREE.CylinderGeometry(r1, r0, hi - lo, 1, 1, true, (i * TAU) / sides, TAU / sides);
+      const uv = stave.attributes.uv;
+      for (let j = 0; j < uv.count; j++) uv.setXY(j, i + uv.getX(j), lo + uv.getY(j) * (hi - lo));
+      barrel.put(stave, wood, 0, (hi + lo) / 2, 0);
+    }
   }
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(2.0, 16), new THREE.MeshBasicMaterial({ color: '#1a120b' }));
+  const iron = '#8e897e';
+  band(-5.71, -4.96, 4.38, 4.28, iron);
+  band(-2.48, -1.7, 5.28, 5.42, iron);
+  band(1.7, 2.48, 5.42, 5.28, iron);
+  band(4.96, 5.71, 4.28, 4.38, iron);
+  band(-1.9, 5.71, 3.51, 3.51, '#ada697', true);
+  function cap(y, inside, outside, color) {
+    const face = new THREE.RingGeometry(inside, outside, sides).rotateX(-Math.PI / 2);
+    face.attributes.uv.array.fill(0);
+    barrel.put(face, color, 0, y, 0);
+  }
+  cap(5.71, 3.51, 4.38, '#888579');
+  cap(5.72, 3.55, 3.65, '#b6a991');
+  cap(5.72, 4.26, 4.38, '#c6b99c');
+  cap(-1.9, 0, 3.51, '#302922');
+  cap(-5.71, 0, 4.38, '#805330');
+  // Entry 26 section 2. Paired sloping shoulders run from the belly
+  // hoops to the end bands. The recessed heads sit behind bevelled lips.
+  const loaded = (geo, color, x, metal = false) => {
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, metal ? uv.getX(i) - 2 : uv.getX(i) * 16, uv.getY(i) * 2 + x);
+    barrel.put(geo.rotateZ(-Math.PI / 2), color, x, 1.25, -0.36);
+  };
+  function section(left, right, r0, r1, metal = false) {
+    loaded(
+      new THREE.CylinderGeometry(r1, r0, right - left, 16, 1, true),
+      metal ? '#847c67' : '#bc8641',
+      (left + right) / 2,
+      metal,
+    );
+  }
+  section(-0.762, 0.762, 2.728, 2.728);
+  for (const side of [-1, 1]) {
+    const span = (x0, x1, r0, r1, iron = false) =>
+      side === 1 ? section(x0, x1, r0, r1, iron) : section(-x1, -x0, r1, r0, iron);
+    span(0.762, 1.396, 2.728, 2.679, true);
+    span(1.396, 2.558, 2.679, 2.431);
+    span(2.558, 3.105, 2.431, 2.216, true);
+    span(3.005, 3.105, 1.924, 2.216, true);
+    const head = new THREE.CircleGeometry(1.924, 16).rotateX((-side * Math.PI) / 2);
+    head.attributes.uv.array.fill(0);
+    barrel.put(head.rotateZ(-Math.PI / 2), '#996737', side * 3.005, 1.25, -0.36);
+  }
+  const shell = barrel.finish('staves', shadows);
+  jungleSurfaces?.shade(shell.material, 'staves');
+  tube.add(shell);
+  const mouth = new THREE.Object3D();
+  mouth.name = 'muzzle';
   mouth.rotation.x = -Math.PI / 2;
-  mouth.position.y = 3.31;
-  // the red DK badge on the staves
-  const badge = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 2.2),
-    new THREE.MeshBasicMaterial({ map: labelTexture('DK', { bg: '#c98f3e', fg: '#d6281c', size: 128 }), toneMapped: false }));
-  badge.position.set(0, 0, 2.78);
-  badge.rotation.z = Math.PI / 2;
-  badge.scale.x = -1;
-  tube.add(mouth, badge);
-  tube.rotation.x = -1.32;                 // on its side, the mouth a little raised
-  tube.position.y = 2.9;
-  g.add(tube);
-  g.position.set(...spec.pos);
-  g.rotation.y = Math.atan2(-spec.pos[0], -spec.pos[2] + 55);
-  return { object: g, idle: (t) => { tube.rotation.x = -1.32 + Math.sin(t * 0.7 + spec.pos[0]) * 0.04; } };
+  mouth.position.y = 5.71;
+  tube.add(mouth);
+  tube.rotation.x = -Math.atan2(7.013, 2.977);
+  tube.position.set(0, 9.148, -0.3815);
+  g.add(launcherCarriage(shadows, jungleSurfaces), tube);
+  // fn_3_F5C30 negates the table angle. Both axes cross in fair territory.
+  g.name = 'barrel-launcher';
+  // Older sheets contain the uncorrected pose, with the pivot below ground.
+  const [x, y, z] = spec.pos;
+  g.position.set(x, Math.abs(y), z);
+  g.rotation.y = rad(y < 0 ? -spec.yaw : spec.yaw);
+  return { object: g };
 }
 
 function buildKlaptrap(spec, { shadows }) {
   const g = new THREE.Group();
-  const hide = mat('#3f8fc0');
-  const belly = mat('#e8d27a');
-  const body = mesh(new THREE.BoxGeometry(2.6, 0.7, 1.0), hide, shadows);
-  body.position.y = 0.45;
-  const upper = mesh(new THREE.BoxGeometry(1.5, 0.3, 0.95), hide, shadows);
-  upper.geometry.translate(0.75, 0, 0);
-  upper.position.set(1.1, 0.72, 0);
-  const lower = mesh(new THREE.BoxGeometry(1.5, 0.22, 0.9), belly, shadows);
-  lower.position.set(1.85, 0.3, 0);
-  g.add(body, upper, lower);
-  g.position.set(spec.pos[0], 0.05, spec.pos[2]);
+  g.name = spec.id;
+  const green = '#229638',
+    belly = '#ffe458';
+  const swimmer = batch();
+  const oval = (x, y, z, w, h, d, c) =>
+    swimmer.put(new THREE.SphereGeometry(1, 8, 5).scale(w, h, d), c, x, y, z);
+  oval(-0.02, 0.2, 0, 0.55, 0.21, 0.28, green);
+  oval(0.63, 0.26, 0, 0.37, 0.24, 0.29, green);
+  oval(1.02, 0.13, 0, 0.41, 0.066, 0.2, green);
+  for (const s of [-1, 1]) {
+    oval(0.69, 0.45, s * 0.114, 0.168, 0.18, 0.114, '#fffdea');
+    oval(0.81, 0.45, s * 0.151, 0.045, 0.087, 0.046, '#162e2b');
+    for (let i = 0; i < 3; i++)
+      swimmer.put(new THREE.ConeGeometry(0.034, 0.12, 4), '#fffae4', 0.94 + i * 0.16, 0.208, s * 0.162);
+  }
+  const upper = mesh(
+    new THREE.SphereGeometry(1, 9, 5).scale(0.425, 0.085, 0.197).translate(0.37, 0, 0),
+    mat(green),
+    shadows,
+  );
+  upper.position.set(0.63, 0.267, 0);
+  const tail = batch();
+  tail.put(new THREE.CylinderGeometry(0.028, 0.217, 1.19, 7).rotateZ(Math.PI / 2), green, -0.56, 0, 0);
+  for (let i = 0; i < 6; i++)
+    tail.put(
+      new THREE.ConeGeometry(0.12 - 0.012 * i, 0.134 - 0.015 * i, 4),
+      belly,
+      -0.1 - 0.185 * i,
+      0.19 - 0.028 * i,
+      0,
+    );
+  const tip = tail.finish('tail', shadows);
+  tip.position.set(-0.18, 0.226, 0);
+  tip.rotation.z = 0.122;
+  const feet = [];
+  for (const sign of [-1, 1]) {
+    const pair = batch();
+    for (const end of [-1, 1]) {
+      pair.put(
+        new THREE.CylinderGeometry(0.048, 0.046, 0.18, 5),
+        green,
+        0.304 * end,
+        -0.08,
+        sign * end * 0.192,
+      );
+      pair.box(0.344 * end, -0.17, sign * end * 0.209, 0.16, 0.067, 0.098, green);
+    }
+    const foot = pair.finish('feet', shadows);
+    foot.position.y = 0.17;
+    feet.push(foot);
+  }
+  g.add(swimmer.finish('swimmer', shadows), upper, tip, ...feet);
+  const patrol = riverPatrol(spec);
+  let tick = 0,
+    previous = null;
   return {
     object: g,
-    idle: (t) => {
-      // roams its stretch of the bank at 0.08 m/frame
-      const phase = t * spec.roam * 60 / 6 + spec.pos[0];
-      g.position.x = spec.pos[0] + Math.sin(phase) * 4;
-      g.rotation.y = Math.cos(phase) > 0 ? 0 : Math.PI;
-      upper.rotation.z = 0.25 + 0.25 * Math.sin(t * 9);
+    reset() {
+      patrol.reset();
+      tick = 0;
+      previous = null;
+    },
+    idle(t, playFrame, fielders) {
+      if (playFrame != null) tick = Math.max(0, playFrame);
+      else if (t === 0) tick = 0;
+      else if (previous != null && previous > 0) tick += Math.min(0.25, Math.max(0, t - previous)) * 60;
+      previous = t;
+      const frame = Math.floor(tick);
+      const pose = patrol.sample(frame, playFrame == null ? null : fielders);
+      g.position.set(pose.x, 0, pose.z);
+      g.rotation.y = pose.yaw;
+      // Entry 26 banks 27/28 have a 30-frame gait. The jaw stays
+      // closed during patrol and opens when a fielder enters the reach.
+      const phase = (TAU * tick) / 30;
+      tip.rotation.y = 0.28 * Math.cos(phase);
+      upper.rotation.z = pose.chasing ? 0.61 : 0;
+      for (let i = 0; i < 2; i++) {
+        const stride = phase + Math.PI * i;
+        feet[i].position.x = 0.105 * Math.sin(stride);
+        feet[i].position.y = 0.17 + 0.056 * Math.max(0, Math.cos(stride));
+      }
     },
   };
 }
@@ -1172,35 +1269,46 @@ function buildHedge(spec, { shadows, theme, gardenSurfaces }) {
 // DK Jungle's foul poles: a beanstalk. A thin stem that wanders a little on
 // its way up, a whorl of three broad leaves at each height in `leaves`, and a
 // curl at the top.
-function buildVine(spec, { shadows, theme }) {
-  const g = new THREE.Group();
-  const stemMat = mat(theme?.props?.vine || '#3f7f3c');
-  const leafMat = mat(theme?.props?.leaf || '#5aa046', { side: THREE.DoubleSide });
-  const top = spec.height;
-  const path = [];
-  for (let y = 0; y <= top; y += 1.5) {
-    const sway = 0.45 * Math.sin(y * 0.55);
-    path.push(new THREE.Vector3(sway * Math.cos(y * 0.9), y, sway * Math.sin(y * 0.9)));
-  }
-  path.push(new THREE.Vector3(0.9, top + 0.9, 0), new THREE.Vector3(1.5, top + 0.2, 0));   // the curl
-  const curve = new THREE.CatmullRomCurve3(path);
-  g.add(mesh(new THREE.TubeGeometry(curve, 80, 0.36, 7), stemMat, shadows));
-  // one leaf: a pointed oval, creased up the middle
-  const leaf = new THREE.BufferGeometry();
-  leaf.setAttribute('position', new THREE.Float32BufferAttribute([
-    0, 0, 0, 1.3, 0.25, -0.9, 3.6, -0.5, 0, 1.3, 0.25, 0.9], 3));
-  leaf.setIndex([0, 1, 2, 0, 2, 3]);
-  leaf.computeVertexNormals();
-  spec.leaves.forEach((y, whorl) => {
-    const at = curve.getPoint(y / (top + 1.5));
-    for (let k = 0; k < 3; k++) {
-      const blade = mesh(leaf, leafMat, shadows);
-      blade.position.set(at.x, y, at.z);
-      blade.rotation.y = (k * TAU) / 3 + whorl * 1.1;
-      blade.scale.setScalar(1.15 - whorl * 0.08);        // the leaves get smaller toward the top
-      g.add(blade);
+function buildVine(spec, { shadows }) {
+  // Group01 70/72 and 75/77 are paired, tapering helices.
+  const vine = batch();
+  const top = spec.height - 1.5;
+  for (const sign of [-1, 1]) {
+    const points = [];
+    for (let k = 0; k <= 64; k++) {
+      const t = k / 64,
+        a = t * TAU * 3.15;
+      const r = sign * (1 - t) * 0.77;
+      points.push(new THREE.Vector3(r * Math.cos(a), t * top, r * Math.sin(a)));
     }
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 64, 1, 6);
+    const { position, normal } = tube.attributes;
+    for (let k = 0; k < position.count; k++) {
+      const t = Math.floor(k / 7) / 64;
+      const shrink = 1 - (0.79 - 0.745 * t);
+      position.setXYZ(
+        k,
+        position.getX(k) - normal.getX(k) * shrink,
+        position.getY(k) - normal.getY(k) * shrink,
+        position.getZ(k) - normal.getZ(k) * shrink,
+      );
+    }
+    vine.put(tube, sign === 1 ? '#56783d' : '#799950', 0, 0, 0);
+  }
+  spec.leaves.forEach((y, k) => {
+    const leaf = new THREE.BufferGeometry();
+    leaf.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [0, 0, 0, 2.3, 0.25, -1.1, 2.3, 0.79, 0, 2.3, 0.25, 1.1, 5.03, -0.25, 0],
+        3,
+      ),
+    );
+    leaf.setIndex([0, 1, 2, 0, 2, 3, 1, 4, 2, 2, 4, 3]);
+    leaf.computeVertexNormals();
+    vine.put(leaf, '#396735', 0, y, 0, Math.PI / 2 + k * Math.PI + 0.25);
   });
+  const g = vine.finish('foul-vine', shadows);
   g.position.set(...spec.pos);
   return { object: g };
 }
@@ -1216,11 +1324,11 @@ const BUILDERS = {
  * Build a park's hazards and set pieces.
  * Returns { group, glow, pulsing, animated, update(nowMs, playFrame), setEvents(events) }.
  */
-export function buildHazards(park, theme, { shadows = false, glowTexture = null, gardenSurfaces } = {}) {
+export function buildHazards(park, theme, { shadows = false, glowTexture = null, gardenSurfaces, jungleSurfaces } = {}) {
   const group = new THREE.Group();
   const glow = [], pulsing = [];
   const actors = new Map();
-  const ctx = { shadows, theme, glow, pulsing, glowTexture, gardenSurfaces };
+  const ctx = { shadows, theme, glow, pulsing, glowTexture, gardenSurfaces, jungleSurfaces };
   for (const spec of park?.hazards || []) {
     const build = BUILDERS[spec.kind];
     if (!build) continue;
@@ -1230,12 +1338,13 @@ export function buildHazards(park, theme, { shadows = false, glowTexture = null,
     group.add(actor.object);
     if (actor.pulse) pulsing.push(actor.pulse);
   }
-  let hasEvents = false;
+  let hasEvents = false, fielders = null;
   return {
     group, glow, pulsing,
     animated: [...actors.values()].some((a) => a.idle),
     /** Hand over a path's sim events; each hazard keeps the ones that name it. */
-    setEvents(events) {
+    setEvents(events, defenders = null) {
+      fielders = defenders;
       hasEvents = false;
       for (const actor of actors.values()) { actor.events = []; actor.reset?.(); }
       for (const e of events || []) {
@@ -1247,7 +1356,7 @@ export function buildHazards(park, theme, { shadows = false, glowTexture = null,
     update(nowMs, playFrame = null) {
       const t = nowMs / 1000;
       for (const actor of actors.values()) {
-        actor.idle?.(t);
+        actor.idle?.(t, playFrame, fielders);
         if (playFrame != null && actor.events.length) actor.play?.(playFrame, actor.events);
       }
     },

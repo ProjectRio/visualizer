@@ -6,18 +6,6 @@ export function landmarks({ block, cone, dome, anchor }) {
     slate = '#414368',
     ruby = '#b52c35';
 
-  anchor('DK Jungle');
-  const peak = -3.32;
-  cone(0, -0.38, peak, 2.04, 0.64, 1.12, '#518334', 13);
-  cone(0, 0.74, peak, 1.54, 0.47, 1.78, '#84543c', 13);
-  cone(0, 2.5, peak, 0.77, 0.94, 0.27, '#503434', 13);
-  cone(0, 2.78, peak, 0.62, 1, 0.04, '#ff6222', 13);
-  cone(0, 2.83, peak, 0.34, 1, 0.03, '#ffbc23', 13);
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    dome(1.46 * Math.sin(a), 0.49, peak + 1.26 * Math.cos(a), 0.49, 0.54, i % 2 ? '#46983a' : '#237954');
-  }
-
   anchor('Bowser Castle');
   // An open cutaway through the keep, with the actual indoor bowl below.
   const battlement = (x, z, w, h, yaw) => {

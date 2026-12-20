@@ -142,9 +142,9 @@ export const THEMES = {
     surface: 'jungle',
     label: 'Volcano Jungle',
     skyTop: '#9fb4bc', skyBottom: '#dde8e6',
-    fog: '#cfdcd8', fogDensity: 0.0011,
-    hemi: { sky: '#e6f2db', ground: '#83a661', intensity: 1.35 },
-    sun: { color: '#fff4db', intensity: 1.85, position: [-70, 90, -40] },
+    fog: '#bacdd4', fogDensity: 0.0017,
+    hemi: { sky: '#ebf1ff', ground: '#998883', intensity: 1.23 },
+    sun: { color: '#fff5e6', intensity: 1.48, position: [-70, 90, -40] },
     lineGlow: '#fff8e0',
     palette: {
       grass: '#4a9c3e', dirt: '#6b4a2e', wall: '#7a5b3a', oob: '#4f8a40',
@@ -158,11 +158,11 @@ export const THEMES = {
     infield: { mound: 0x8a6238 },                    // a barrel head let into the ground
     hide: ['foulLine'],                              // the foul poles are beanstalks (hazards.js), not posts
     // Deep jungle on every side, fading into mist.
-    horizon: '#2f5a30', horizonY: -30,
+    horizon: '#356f48', horizonY: -3.3,
     backdrop: {
       ridges: [
-        { radius: 250, height: 70, base: '#1f4a2a', peak: '#3f8a3c', count: 44, seed: 7, jag: 0.45, y: -30, spread: 0.2 },
-        { radius: 400, height: 120, base: '#3a6a52', peak: '#7fa894', count: 36, seed: 19, jag: 0.5, y: -30, spread: 0.2 },
+        { radius: 250, height: 51, base: '#1c3d48', peak: '#407474', count: 44, seed: 7, jag: 0.45, y: -30, spread: 0.2 },
+        { radius: 400, height: 75, base: '#446572', peak: '#8cabba', count: 36, seed: 19, jag: 0.5, y: -30, spread: 0.2 },
       ],
     },
     mow: 0.03, mowCell: 18,
