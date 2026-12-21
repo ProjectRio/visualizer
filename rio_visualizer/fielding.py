@@ -3,21 +3,13 @@
 Every rule and every path is pyrio's (``pyrio.geometry``: ``fielder_jump``,
 ``dive``, ``wall_jump``, ``clamber``, ``throw_path``, ``attempt_catch``). This module sets up
 the plays the page shows, which means making up a ball to dive or leap for,
-and puts what pyrio returns on one timeline for the page to draw.
-
-A scene is ``{actors, curves, frames, camera, notes, errors}``. Each actor is
-one fielder on the field: ``path`` is where their feet are each frame,
-``ball`` where the ball is (null once it's gone), ``press`` and ``catch`` the
-frames A is pressed and the ball caught, ``zone`` the catch hitbox carried
-along with them, ``rings`` the ranges to draw round where they pressed, and
-``stats`` the numbers for their card.
+and puts what pyrio returns on one timeline for the page to draw. See ``plays.py`` for what a scene holds.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from pyrio import Ability, Character, Position, Stadium
@@ -51,12 +43,25 @@ from pyrio.geometry import (
 from pyrio.sim import LiveBallOutcome, play_out, simulate_hit
 
 from .api import build_hit_inputs
+from .plays import Build, build_scene
+from .plays import Player as _Fielder
+from .plays import actor as _actor
+from .plays import curve as _curve
+from .plays import number as _number
+from .plays import park as _park
+from .plays import players as _fielders
+from .plays import position as _position
+from .plays import ring as _ring
+from .plays import series as _series
+from .plays import spread as _spread
+from .plays import standing_zone as _standing_zone
+from .plays import stat as _stat
+from .plays import turned as _turned
+from .plays import whole as _frames
+from .plays import zone as _zone
 
-MAX_FIELDERS = 4
 LEAD_FRAMES = 20
 """Frames shown before the A press when a play starts from it."""
-HOLD_FRAMES = 30
-"""Frames the last pose is held before the demo loops."""
 SPRINT = 1.4
 _JUMP_DEPTH = 70.0
 _FLY_DEPTH = 70.0
@@ -73,60 +78,7 @@ _KIND_WORDS = {
 }
 
 
-@dataclass(frozen=True)
-class _Fielder:
-    character: Character
-    is_superstar: bool
-
-    @property
-    def attributes(self) -> Any:
-        own = self.character.attributes
-        return own.with_superstar() if self.is_superstar else own
-
-    def has(self, ability: Ability) -> bool:
-        return ability in self.attributes.abilities
-
-
 # ------------------------------------------------------------------ helpers
-
-
-def _number(body: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
-    value = float(body.get(key, default))
-    if not math.isfinite(value):
-        raise ValueError(f"{key} must be a number")
-    return min(max(value, low), high)
-
-
-def _frames(body: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
-    return int(_number(body, key, default, low, high))
-
-
-def _fielders(body: dict[str, Any]) -> list[_Fielder]:
-    chosen = body.get("characters") or [{"id": 0}]
-    return [
-        _Fielder(Character(int(c["id"])), bool(c.get("starred", False)))
-        for c in chosen[:MAX_FIELDERS]
-    ]
-
-
-def _park(body: dict[str, Any]) -> Stadium:
-    return Stadium(str(body.get("stadium") or Stadium.MARIO_STADIUM.label))
-
-
-def _spread(count: int, step: float) -> list[float]:
-    """Angles that put ``count`` fielders evenly either side of straight ahead, in degrees."""
-    return [(i - (count - 1) / 2) * step for i in range(count)]
-
-
-def _turned(point: Point, degrees: float, about: Point = (0.0, 0.0, 0.0)) -> Point:
-    """``point`` turned about a vertical line, positive toward first base."""
-    a = math.radians(degrees)
-    x, z = point[0] - about[0], point[2] - about[2]
-    return (
-        about[0] + x * math.cos(a) + z * math.sin(a),
-        point[1],
-        about[2] - x * math.sin(a) + z * math.cos(a),
-    )
 
 
 def _pace(body: dict[str, Any], fielder: _Fielder) -> tuple[float, float]:
@@ -149,77 +101,12 @@ def _run_in(location: Point, direction: tuple[float, float], speed: float) -> li
     ]
 
 
-def _zone(radius: float, low: float, high: float) -> dict[str, float]:
-    return {"radius": radius, "low": low, "high": high}
-
-
-def _standing_zone(fielder: _Fielder) -> dict[str, float]:
-    return _zone(fielder.attributes.catch_radius, 0.0, fielder.attributes.catch_height)
-
-
-def _stat(label: str, value: float | str, unit: str = "") -> dict[str, str]:
-    return {"label": label, "value": value if isinstance(value, str) else f"{value:.2f}{unit}"}
-
-
-def _actor(
-    fielder: _Fielder,
-    *,
-    path: Sequence[Point],
-    press: int | None,
-    catch: int | None,
-    verdict: str,
-    is_caught: bool | None,
-    zone: dict[str, float],
-    ball: Sequence[Point | None] = (),
-    rings: Sequence[dict[str, Any]] = (),
-    stats: Sequence[dict[str, str]] = (),
-    pose: str = "stand",
-    ball_mark: Point | None = None,
-) -> dict[str, Any]:
-    a = fielder.attributes
-    return {
-        "id": fielder.character.id,
-        "name": fielder.character.label,
-        "starred": fielder.is_superstar,
-        "body": {"radius": a.centred_catch_radius / 2, "height": a.catch_height},
-        "dive_range": a.dive_range,
-        "path": [list(p) for p in path],
-        "ball": [None if p is None else list(p) for p in ball],
-        "ball_mark": None if ball_mark is None else list(ball_mark),
-        "press": press,
-        "catch": catch,
-        "caught": is_caught,
-        "verdict": verdict,
-        "zone": zone,
-        "rings": list(rings),
-        "stats": list(stats),
-        "pose": pose,
-    }
-
-
-def _ring(center: Point, radius: float, kind: str, label: str) -> dict[str, Any]:
-    return {"center": list(center), "radius": radius, "kind": kind, "label": label}
-
-
-def _curve(title: str, x: str, y: str, series: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"title": title, "x": x, "y": y, "series": series}
-
-
-def _series(fielder: _Fielder, points: Sequence[tuple[float, float]]) -> dict[str, Any]:
-    return {"name": fielder.character.label, "points": [list(p) for p in points]}
-
-
 def _largest(fits: Callable[[float], bool], low: float, high: float, steps: int) -> float:
     """The largest value that fits, taking it that everything below it does."""
     for _ in range(steps):
         middle = (low + high) / 2
         low, high = (middle, high) if fits(middle) else (low, middle)
     return low
-
-
-def _position(body: dict[str, Any], default: Position) -> Position:
-    value = body.get("position")
-    return default if value in (None, "auto") else Position(int(value))
 
 
 def _brings_the_ball(fielder: _Fielder) -> bool:
@@ -1110,6 +997,7 @@ def _throw_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
             else [],
             stats=stats,
         )
+        actor["result"] = verdict
         actor["facing"] = [target[0] - feet[0], target[2] - feet[2]]
         out["actors"].append(actor)
     out["curves"] = _curve(
@@ -1153,7 +1041,7 @@ def _throw_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
 
 # ------------------------------------------------------------------ entry points
 
-_SCENES: dict[str, Callable[[dict[str, Any], dict[str, Any]], None]] = {
+_SCENES: dict[str, Build] = {
     "jump": _jump_scene,
     "dive": _dive_scene,
     "wall": _wall_scene,
@@ -1163,23 +1051,8 @@ _SCENES: dict[str, Callable[[dict[str, Any], dict[str, Any]], None]] = {
 
 
 def scene(body: dict[str, Any]) -> dict[str, Any]:
-    """One request from the Fielding page. A bad request comes back as ``errors``."""
-    out: dict[str, Any] = {"actors": [], "curves": None, "notes": [], "errors": []}
-    move = body.get("move", "jump")
-    build = _SCENES.get(str(move))
-    if build is None:
-        out["errors"].append(f"unknown move {move!r}")
-        return out
-    try:
-        build(body, out)
-    except (KeyError, TypeError, ValueError) as e:
-        out["errors"].append(str(e))
-    longest = max(
-        (max(len(a["path"]), len(a["ball"])) for a in out["actors"]),
-        default=0,
-    )
-    out["frames"] = longest + HOLD_FRAMES if longest else 0
-    return out
+    """One request from the Fielding page."""
+    return build_scene(_SCENES, "jump", body)
 
 
 def roster() -> list[dict[str, Any]]:

@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from rio_visualizer import api, fielding  # puts the bundled pyrio on the path first
+from rio_visualizer import api, fielding, running  # puts the bundled pyrio on the path first
 from pyrio import RioError
 
 ROOT = Path(__file__).resolve().parent
@@ -69,14 +69,17 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/":
             path = "/index.html"
-        if path == "/fielding":
-            path = "/fielding.html"
+        if path in ("/fielding", "/running"):
+            path += ".html"
 
         if path == "/api/characters":
             return self.send_json({"characters": api.list_characters()})
 
         if path == "/api/fielding/roster":
             return self.send_json({"characters": fielding.roster()})
+
+        if path == "/api/running/roster":
+            return self.send_json({"characters": running.roster()})
 
         if path == "/api/stadiums":
             return self.send_json({"stadiums": api.list_stadiums(), "default": api.DEFAULT_STADIUM})
@@ -127,6 +130,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 return self.send_json({"error": "body must be a JSON object"}, 400)
             return self.send_json(fielding.scene(body))
+
+        if path == "/api/running/scene":
+            if not isinstance(body, dict):
+                return self.send_json({"error": "body must be a JSON object"}, 400)
+            return self.send_json(running.scene(body))
 
         if path.startswith("/api/stat/") and not isinstance(body, dict):
             return self.send_json({"error": "body must be a JSON object"}, 400)
