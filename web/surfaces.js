@@ -402,19 +402,31 @@ const palacePatterns = `
     return mix(tile,c,smoothstep(1.37,1.46,band))*shade*(1.-.3*edge+.09*grain(floor(v)+.5));
   }
   if (kind == 47) {
+    // Wrap the inlay around the whole fence. The two mirrored zigzags
+    // overlap at their tips, leaving pale diamonds on the violet ribbon.
     float h=rioP.y;
-    float u=rioPanel.x;
-    float wave = h+.12*cos(u*1.82);
-    vec2 v=vec2(u/2.43,h/.58);
-    float joint=max(seam(v.y,.045),seam(v.x+.5*floor(v.y),.016));
-    float edge=1.-smoothstep(.14,.21,abs(wave-4.03));
-    c*=.84+.12*grain(p*1.3);
-    c*=1.-.12*seam((wave-2.06)/1.4,.039);
-    c*=mix(vec3(1.),vec3(.89,.78,.76),1.-smoothstep(1.62,2.06,wave));
-    c=mix(c,c*vec3(.45,.26,.23)*(1.-.37*joint),1.-smoothstep(.74,.87,wave));
-    c=mix(c,c*vec3(.74,.61,.51),1.-smoothstep(2.32,2.45,h+.33*abs(cos(u*.92))));
-    c=mix(c,c*vec3(.46,.23,.66),edge);
-    return c*(1.+.22*smoothstep(4.51,4.64,h));
+    float u=atan(p.x,p.y-40.)*(96./6.2831853);
+    float zig=abs(fract(u)-.5)*2.-.5;
+    float ribbon=abs(h-4.05);
+    float inlay=1.-smoothstep(.22,.27,ribbon);
+    float fillet=1.-smoothstep(.03,.075,abs(ribbon-.31));
+    vec3 ceramic=mix(vec3(.33,.26,.59),vec3(.5,.38,.68),smoothstep(-.035,.035,h-4.05-.34*zig));
+    ceramic+=.33*(1.-smoothstep(.01,.069,abs(ribbon-.34*zig)));
+    // Two scalloped limestone courses over a lower run of small bricks.
+    float scallop=abs(fract(u+.25)-.5);
+    float rise=.18*scallop+1.05*scallop*scallop;
+    float wear=.23*grain(p*.67)+.11*grain(vec2(u*7.,h*2.));
+    float lower=h-rise+wear;
+    float upper=h-rise*.82+wear*.32;
+    float joint=max(seam(h/.51,.037),seam(u*1.5+.5*floor(h/.51),.018));
+    vec3 brick=c*vec3(.35,.21,.23)*(1.-.38*joint);
+    vec3 stone=c*vec3(.58,.46,.41);
+    c=mix(brick,stone,smoothstep(.74,.87,lower));
+    c=mix(c,c*vec3(1.43,1.59,1.71),smoothstep(2.22,2.3,upper));
+    c*=1.-.17*(1.-smoothstep(.014,.08,abs(upper-2.23)));
+    c=mix(c,c*ceramic,inlay);
+    c*=1.+.18*fillet+.13*grain(vec2(u*4.,h)*1.3);
+    return c*(1.+.24*smoothstep(4.51,4.64,h));
   }
   if(kind==48 || kind==50) {
     vec2 v=rioPanel/vec2(2.7,1.42);
@@ -423,12 +435,15 @@ const palacePatterns = `
     float block=.16*grain(floor(v)+.5)-.38*joint+.07*seam(v.y-.07,.03);
     if(kind==48) return c*(1.+.064*grain(rioPanel*1.7)+block);
     // Broad patches of exposed masonry and a shallow scalloped cornice.
-    float wear=grain(rioPanel*vec2(.071,.054))+.31*grain(rioPanel*.24)+.12*grain(rioPanel*.55);
-    float brick=1.-smoothstep(-.19,-.156,wear);
+    // Anchor wear in world space so successive panels have different breaks.
+    vec2 wall=vec2(p.x*.82-p.y*.64,rioPanel.y)+.37*p;
+    float wear=grain(wall*vec2(.083,.051))+.32*grain(wall*.24)+.14*grain(wall*.55);
+    float brick=1.-smoothstep(-.124,-.106,wear);
+    float lip=1.-smoothstep(.002,.026,abs(wear+.115));
     float arc=length(vec2(fract(rioPanel.x/2.34)-.5,(rioPanel.y-1.98)/2.34));
     float moulding=1.-smoothstep(.026,.068,abs(arc-.52));
-    vec3 plaster=c*(1.+.07*grain(rioPanel*.89)-.22*moulding*step(rioPanel.y,2.));
-    return mix(plaster,c*vec3(.55,.455,.46)*(1.+block),brick*smoothstep(2.,2.22,rioPanel.y));
+    vec3 plaster=c*(1.+.09*grain(rioPanel*.89)-.38*moulding*step(rioPanel.y,2.)+.21*lip*smoothstep(2.,2.22,rioPanel.y));
+    return mix(plaster,c*vec3(.43,.36,.38)*(1.+block),brick*smoothstep(2.,2.22,rioPanel.y));
   }
 `;
 

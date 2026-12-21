@@ -61,8 +61,8 @@ export function buildPalaceScene(group, surfaces, shadows, bust) {
   box(0, 18.9, 111.64, 47.3, 0.32, 0.5, bronze);
   box(0, 21, 111.6, 47.3, 0.36, 0.65, cream);
   ring(0, 139.958, 21.1, 6.16, 13, 11.13, stone, 12);
-  ring(0, 139.958, 22, .51, 12.82, 12.66, plum, 12);
-  ring(0, 139.958, 24.9, .51, 11.97, 11.82, plum, 12);
+  ring(0, 139.958, 22, 0.51, 12.82, 12.66, plum, 12);
+  ring(0, 139.958, 24.9, 0.51, 11.97, 11.82, plum, 12);
   const opening = [
     [7.12, 4.8],
     [12, 11.64],
@@ -280,41 +280,49 @@ export function buildPalaceScene(group, surfaces, shadows, bust) {
       course(16.45, 5.15, 5.1, 5.1);
       course(21.6, 5.81, 5.1, 6.18);
       course(27.41, 0.89, 6.18, 7.1, cream);
-      // Six full-depth pointed arches, with a narrow shaft between them.
+      // Each arch runs from the sill to the dome. Mitre the full-height
+      // ends on the same radial planes so adjacent halves share one pier.
+      const radius = 7.1,
+        inner = 5.18;
+      const bay = new T.Shape();
+      bay.moveTo(-radius / 2, 37.59);
+      bay.lineTo(-radius / 2, 28.3);
+      bay.lineTo(-2.28, 28.3);
+      bay.lineTo(-2.28, 33.53);
+      bay.quadraticCurveTo(-2.28, 34.97, 0, 36.12);
+      bay.quadraticCurveTo(2.28, 34.97, 2.28, 33.53);
+      bay.lineTo(2.28, 28.3);
+      bay.lineTo(radius / 2, 28.3);
+      bay.lineTo(radius / 2, 37.59);
+      const apothem = Math.cos(Math.PI / 6);
+      const arcade = new T.ExtrudeGeometry(bay, {
+        depth: (radius - inner) * apothem,
+        curveSegments: 4,
+        bevelEnabled: false,
+      });
+      const { position, uv } = arcade.attributes;
+      const light = [];
+      for (let j = 0; j < position.count; j++) {
+        const r = inner + position.getZ(j) / apothem;
+        const u = position.getX(j);
+        const shade = r < radius - 0.01 ? 0.53 : 1;
+        light.push(shade, shade, shade);
+        uv.setXY(j, (u / radius + 0.5) * 8.1, (position.getY(j) - 28.3) * 0.92);
+        position.setXYZ(j, (u * r) / radius, position.getY(j), r * apothem);
+      }
+      arcade.setAttribute('color', new T.Float32BufferAttribute(light, 3));
+      arcade.computeVertexNormals();
+      arcade.setIndex(Array.from({ length: position.count }, (_, j) => j));
       for (let i = 0; i < 6; i++) {
-        const angle = (i * Math.PI) / 3,
-          sn = Math.sin(angle),
-          cs = Math.cos(angle);
-        const u = x + sn * 5.01,
-          v = z + cs * 5.01;
-        block(u, 31.28, v, 1.86, 6.03, 2.24, '#d1b898', angle);
-        box(u, 34.11, v, 2.04, 0.42, 2.45, cream, angle);
-        const a = angle + Math.PI / 6;
-        const archShape = new T.Shape(
-          [
-            [-3.56, 37.6],
-            [-3.56, 33.88],
-            [-2.18, 33.88],
-            [-1.63, 35.32],
-            [0, 36.55],
-            [1.63, 35.32],
-            [2.18, 33.88],
-            [3.56, 33.88],
-            [3.56, 37.6],
-          ].map(([x, y]) => new T.Vector2(x, y)),
-        );
-        const lintel = new T.ExtrudeGeometry(archShape, { depth: 1.95, bevelEnabled: false });
-        // The static batch merges indexed geometry only.
-        lintel.setIndex(Array.from({ length: lintel.attributes.position.count }, (_, j) => j));
-        put(lintel, '#d6be9f', x + Math.sin(a) * 4.19, 0, z + Math.cos(a) * 4.19, a);
+        const a = ((i + 0.5) * Math.PI) / 3;
+        masonry.put(arcade.clone(), '#d8c1a6', x, 0, z, a);
         // Crossed ribs follow the flare at the foot of the dome.
         for (const s of sides) {
-          const rib = new T.BoxGeometry(7.29, 0.28, 0.24).rotateZ(s * 0.365).rotateX(0.64);
-          put(rib, '#d1ae8d', x + Math.sin(a) * 7.13, 38.73, z + Math.cos(a) * 7.13, a);
+          const rib = new T.BoxGeometry(7.28, 0.24, 0.18).rotateZ(s * 0.315).rotateX(0.64);
+          put(rib, '#d1ae8d', x + Math.sin(a) * 7.09, 38.73, z + Math.cos(a) * 7.09, a);
         }
       }
-      course(36.86, 0.73, 4.84, 4.84, stone);
-      course(37.59, 2.25, 7.14, 9.06, '#ae8871');
+      course(37.59, 2.25, 7.14, 9.06, '#bf9e84');
       course(39.84, 2.25, 9.06, 10.13, '#ddbb92');
       course(42.09, 1.6, 10.13, 10.21, '#d9b592');
       course(43.69, 0.89, 10.21, 10.26, cream);
@@ -343,7 +351,7 @@ export function buildPalaceScene(group, surfaces, shadows, bust) {
     }
   }
 
-  group.add(palaceBust(bust,shadows));
+  group.add(palaceBust(bust, shadows));
 
   function rampart(x, z, u, v, h, outer = false) {
     const yaw = Math.atan2(z - v, u - x),
@@ -353,7 +361,7 @@ export function buildPalaceScene(group, surfaces, shadows, bust) {
     const wall = new T.BoxGeometry(w + 0.25, h, 3.6);
     const uv = wall.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (i < 8 ? 3.6 : w), h * (1 - uv.getY(i)));
-    plaster.put(wall, outer ? '#c8a680' : '#e0c7a5', midX, h / 2, midZ, yaw);
+    plaster.put(wall, outer ? '#c5a98d' : '#dac4ac', midX, h / 2, midZ, yaw);
     box(midX, h - 0.3, midZ, w + 0.54, 0.63, 4.34, cream, yaw);
     box(midX, h - 2, midZ, w + 0.37, 0.32, 3.95, stone, yaw);
     if (outer) return;
@@ -608,8 +616,22 @@ export function buildPalaceScene(group, surfaces, shadows, bust) {
       if (s > 0) rampart(x, z, u, v, h, h > 30);
       else rampart(-u, v, -x, z, h, h > 30);
     }
-    block(s * 55.83, 20.28, 92.7, 6.4, 7.5, 6.4, cream);
-    ring(s * 55.83, 92.7, 24, 2.1, 5.37, 0.1, gold, 4, Math.PI / 4);
+    box(s * 55.83, 20.28, 92.7, 6.4, 7.5, 6.4, cream);
+    box(s * 55.83, 23.85, 92.7, 7.52, 0.64, 7.52, '#f7e5bf');
+    for (const [offset, size, color] of [
+      [3.23, 1.08, cream],
+      [3.31, 0.87, shadow],
+    ]) {
+      put(
+        new T.CylinderGeometry(size, size, 0.12, 6).rotateX(Math.PI / 2),
+        color,
+        s * 55.83,
+        20.61,
+        92.7 - offset,
+        Math.PI,
+      );
+    }
+    ring(s * 55.83, 92.7, 24, 2.1, 5.37, 0.1, '#d3ad76', 4, Math.PI / 4);
     // Kinked braziers stand between the two rows of ramparts.
     for (const [x, z] of [
       [49, 131.5],

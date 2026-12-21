@@ -440,11 +440,19 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     } else if (desert && key === 'oob' && !pen) {
       // Two original stair courses wrap the centre-field plinth. Their
       // limestone edges should read separately from the darker plaza below.
+      const palmBed = cz > 80 && Math.abs(cx) > 28 && Math.abs(cx) < 48 &&
+        tri.some(([, y]) => Math.abs(y - 3.6) < .01) && tri.every(([, y]) => y <= 3.61);
       const terrace = Math.abs(cx) < 23.5 && cz > 102.8 && cz < 118 && tri.some(([, y]) => y >= 3.89);
       const paving = Math.abs(cx) < 26 && cz > 96;
       c = new THREE.Color(terrace ? (isGround ? '#edcda0' : '#d5ae88') :
         paving ? '#8d7662' : isGround ? '#b48b6a' : '#b38b66');
       finish = isGround ? 'stone' : 'brick';
+      if (palmBed) {
+        // The tapered sandstone beds are already in the collision mesh.
+        const top = tri.every(([, y]) => y > 3.59);
+        c = new THREE.Color(top ? '#e7bd72' : '#d9aa69');
+        finish = 'plain';
+      }
     } else if (plan && pen) {
       // Sand continues through the pen plane up to the curved back wall.
       if (tri.every(p => Math.abs(p[1]) < .02)) {
