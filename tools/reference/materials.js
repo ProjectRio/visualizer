@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { applyPolishedLayer } from './maskedLayers.js';
 
 // Retain the editor's baked vertex lighting, sampler settings and GX layer
 // metadata. A global per-mesh depth offset exposes the underside of the field.
@@ -39,6 +40,7 @@ export function prepare(root, entry, kind, url) {
       polygonOffsetUnits: -2,
     });
     if (mat.map) mat.map.anisotropy = 2;
+    applyPolishedLayer(src, mat);
     mesh.material = mat;
     if (decal) mesh.renderOrder = decal;
     if (/glare|加算光/i.test(mesh.name + mesh.parent.name)) mesh.visible = false;

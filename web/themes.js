@@ -203,9 +203,9 @@ export const THEMES = {
     label: 'Desert Arena',
     skyTop: '#d9a45e', skyBottom: '#f3ddab',
     fog: '#ecd9a8', fogDensity: 0.0018,
-    hemi: { sky: '#f0dcb0', ground: '#a08252', intensity: 0.65 },
-    // low from the left, so the walls throw long shadows across the sand
-    sun: { color: '#ffd9a0', intensity: 1.5, position: [-120, 45, 10] },
+    hemi: { sky: '#fff3e2', ground: '#eacdb7', intensity: 1.52 },
+    // Cast the palace shadow across the outfield.
+    sun: { color: '#ffead0', intensity: 2.24, position: [-44, 102, 103] },
     lineGlow: '#fff0c8',
     palette: {
       grass: '#5fae4a', dirt: '#e6cd8c', wall: '#c9b48e', oob: '#b9a077',
@@ -223,7 +223,7 @@ export const THEMES = {
         { radius: 520, height: 80, base: '#c9a878', peak: '#f0dfb4', count: 26, seed: 31, jag: 0.6, y: -30, spread: 0.5 },
       ],
     },
-    props: { trunk: '#8a6a45', leaf: '#4fa63f', tornado: '#e2c88e', sandPad: '#c9a763' },
+    props: { trunk: '#8a6a45', leaf: '#4fa63f' },
     exposure: 1.0,
     // Wario Palace's mound area: muted purple, breaking from the sandy
     // infield dirt everywhere else uses. infield.mound recolors the built

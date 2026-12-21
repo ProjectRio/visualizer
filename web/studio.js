@@ -331,6 +331,7 @@ $('viewport').addEventListener('click', (e) => {
   if (closest) visit(closest);
 });
 function gameCamera(name) {
+  if (name === 'Wario Palace') return { position: [1, 57, -63], target: [0, 15, 48], fov: 53 };
   if (name === 'DK Jungle')
     return { position: [-13.168, 18.936, -43.002], target: [6.874, 6.288, 45], fov: 39.606 };
   return name === 'Peach Garden'

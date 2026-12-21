@@ -134,6 +134,8 @@ export function buildFieldPlan(
       paths.forEach((path, layer) => {
         if (path.userData.node?.id === 'ground') return;
         const style = path.userData.style;
+        if (park === 'palace' && path.userData.node?.id === 'infield')
+          surfaces?.setFanEdge(path.subPaths[0], plan.ground);
         if (park === 'jungle' && path.userData.node?.id === 'earth')
           surfaces?.setSoilEdge(
             path.subPaths,

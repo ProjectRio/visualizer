@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { restoreMaskedLayers } from './maskedLayers.js';
+import { restoreMaskedLayers, polishedTextures } from './maskedLayers.js';
 import { prepare } from './materials.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,8 +94,12 @@ function pose([eye, at, fov, zoom = 1], ortho) {
 $('shot').onchange = () => {
   const name = $('shot').value;
   // Peach's high royal box obscures home plate from the Yoshi camera.
-  const garden = $('park').value === '17' && name === 'Game view';
-  pose(garden ? [[0, 47, 54], [0, 8, -42], 55] : shots[name], name.endsWith('plan'));
+  let view = shots[name];
+  if (name === 'Game view') {
+    if ($('park').value === '14') view = [[-1, 57, 63], [0, 15, -48], 53];
+    if ($('park').value === '17') view = [[0, 47, 54], [0, 8, -42], 55];
+  }
+  pose(view, name.endsWith('plan'));
 };
 $('fov').oninput = () => {
   camera.fov = Number($('fov').value);
@@ -134,6 +138,7 @@ function dispose(root) {
     if (m.isMesh) {
       resources.add(m.geometry);
       resources.add(m.material);
+      for (const texture of polishedTextures(m.material)) resources.add(texture);
       if (m.material.map) resources.add(m.material.map);
       if (m.material.alphaMap) resources.add(m.material.alphaMap);
     }

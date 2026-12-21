@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { buildIsland, coastalSky, floodlights } from './island.js';
+import { buildPalaceScene } from './palaceScene.js';
 import { buildJungle } from './jungle.js';
 import { buildGarden, gardenFinish, onCastle } from './garden.js';
 import { buildMeadow, fruitTreePoint } from './meadow.js';
@@ -324,8 +325,10 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   }
 
   const meadow = park === 'meadow' && plan && json.Plan.authored;
+  const desert = park === 'palace' && plan && json.Plan.authored;
   const jungle = park === 'jungle' && plan && json.Plan.authored;
-  const jungleBoundary = [];
+  const boundary = [];
+  const bust = [];
   if (jungle) moundColor = new THREE.Color('#926a4c');
   const garden = park === 'garden' && plan && json.Plan.authored;
   const facade = { positions: [], colors: [], mow: [], finish: [], uvs: [] };
@@ -343,6 +346,12 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     if (hidden.has(index)) return;
     const tri = [pa, pb, pc].map(p => [p.Point.X, -p.Point.Y, p.Point.Z]); // y-down → y-up
     const key = COLLISION_TYPE_KEYS[collisionType & 0x0f];
+    // Wario's pen planes are ball barriers across open arches (type 0x8b).
+    // Keep them on the raycast target, including in the paint preview.
+    if (park === 'palace' && key === 'chomp') {
+      boundary.push(...tri[0], ...tri[1], ...tri[2]);
+      return;
+    }
     if (hideKeys.has(key)) return;
     if (jungle && (key === 'back' || key === 'wall')) {
       // The collision mesh seals both dugouts and both spillways. Keep
@@ -354,7 +363,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
       }
       const gate = tri.some((p) => p[1] > 6) && tri.every((p) => p[1] > 6 || p[1] < .1);
       if (rear || gate) {
-        jungleBoundary.push(...tri[0], ...tri[1], ...tri[2]);
+        boundary.push(...tri[0], ...tri[1], ...tri[2]);
         return;
       }
     }
@@ -365,7 +374,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     }
     if (jungle && key === 'oob') {
       // Retain the original out-of-play surfaces for replay raycasts only.
-      jungleBoundary.push(...tri[0], ...tri[1], ...tri[2]);
+      boundary.push(...tri[0], ...tri[1], ...tri[2]);
       return;
     }
     if (garden && (key === 'water' || key === 'foulLine')) return; // detailed pool and foul markers
@@ -381,6 +390,21 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     const castle = garden && !PLAN_KEYS.has(key) && onCastle(tri);
     const bucket = castle ? facade : isGround ? ground : walls;
     const cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3, cz = (tri[0][2] + tri[1][2] + tri[2][2]) / 3;
+    const pen = park === 'palace' && key === 'oob' && Math.abs(cx) > 49 &&
+      Math.abs(cx) < 74 && Math.abs(cz - 40) < 10.5 && tri.every(p => p[1] < 14);
+    // Keep the measured chin, cheeks and ears for the visible sculpture.
+    // The full unmodified triangle set remains on the raycast proxy.
+    if (desert && key === 'oob' && tri.every(([x,y,z]) => Math.abs(x)<21 && z>111 && y>22))
+      bust.push(tri);
+    // The visible cup has its own stone base. Preserve the tapered
+    // collision plinth underneath it only for replay raycasts.
+    const plinth = desert && key === 'oob' && tri.every(([x,,z]) => Math.abs(x)<2.21 && z>102.6 && z<107.1);
+    if (desert && !pen && (plinth ||
+      (key === 'oob' && tri.some(([x,y,z]) => y > 5.62 || Math.abs(x) > 87 || z < -36)) ||
+      (key === 'back' && ((Math.abs(cx)>24.5 && Math.abs(cx)<34.4) || (Math.abs(cx)<7 && cz < -17))) || key === 'foulLine')) {
+      boundary.push(...tri[0], ...tri[1], ...tri[2]);
+      return;
+    }
     const uv = paint ? paint.uv(index) : [0, 0, 0, 0, 0, 0];
     const order = [0, 1, 2];
     // Make the ground face up and the walls face the field (centre ≈ z 50), so
@@ -413,6 +437,26 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
       // The continuous beach replaces the game's isolated shoreline patches.
       // Leave their indices intact for the raster and collision views.
       return;
+    } else if (desert && key === 'oob' && !pen) {
+      // Two original stair courses wrap the centre-field plinth. Their
+      // limestone edges should read separately from the darker plaza below.
+      const terrace = Math.abs(cx) < 23.5 && cz > 102.8 && cz < 118 && tri.some(([, y]) => y >= 3.89);
+      const paving = Math.abs(cx) < 26 && cz > 96;
+      c = new THREE.Color(terrace ? (isGround ? '#edcda0' : '#d5ae88') :
+        paving ? '#8d7662' : isGround ? '#b48b6a' : '#b38b66');
+      finish = isGround ? 'stone' : 'brick';
+    } else if (plan && pen) {
+      // Sand continues through the pen plane up to the curved back wall.
+      if (tri.every(p => Math.abs(p[1]) < .02)) {
+        c = planGround;
+        finish = 'sand';
+      } else {
+        c = new THREE.Color('#d7ae89');
+        finish = 'pen';
+      }
+    } else if (plan && park === 'palace' && (key === 'wall' || key === 'back')) {
+      c = new THREE.Color('#ffebcf');
+      finish = 'parapet';
     } else if (jungle) {
       if (key === 'water') {
         c = new THREE.Color('#166877');
@@ -494,10 +538,11 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   base.renderOrder = -1000;
   base.castShadow = base.receiveShadow = shadows;
   group.add(base);
+  if (desert) buildPalaceScene(group, surfaces, shadows, bust);
   const volcano = jungle ? buildJungle(group, shadows, rails, surfaces) : null;
-  if (jungleBoundary.length) {
+  if (boundary.length) {
     const collision = new THREE.BufferGeometry();
-    collision.setAttribute('position', new THREE.Float32BufferAttribute(jungleBoundary, 3));
+    collision.setAttribute('position', new THREE.Float32BufferAttribute(boundary, 3));
     const proxy = new THREE.Mesh(collision, baseMaterial);
     proxy.visible = false;
     base.add(proxy);

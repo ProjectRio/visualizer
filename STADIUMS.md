@@ -33,6 +33,18 @@ The map and the transition are isolated to Studio. They do not run during still 
 - `web/park.js` combines the bowl, hazards and diamond. `web/surfaces.js` supplies the materials. `web/markings.js` draws lettering. The SVG plans use metres with home near the origin and positive Z toward centre field. The world mirrors X once.
 - Set `authored` in the plan JSON for custom drawings. The trace tool leaves those plans intact. Keep original game exports local and out of the repositories.
 
+## Wario Palace reference
+
+Use [Game view in Studio](http://127.0.0.1:5277/studio.html?park=Wario%20Palace&shot=Game%20view) alongside the [corrected editor](http://127.0.0.1:5278/?park=14&props=1&cut=0&view=-1,57,63,0,15,-48,53,1,0). Entry 14 section 3 contains the arches. The pen barriers (type 0x8B) remain available to raycasts and PyRio, but are invisible in studio, classic and paint views.
+
+Use MSSB-Editor with the raised inlay and placement fixes. Its export places the mound between the sand and the rays, applies the game’s 0.75 scale to entry 23 sections 2 and 4, and places the section 11 birds and the sand stars in sections 20, 22 and 24. The [angled view](http://127.0.0.1:5278/?park=14&props=1&cut=0&view=47.965,44.769,38.535,-11.715,0,-70.434,40.561,1,0) approximates the supplied game screenshot.
+
+The authored plan in `web/parks/wario-diamond.svg` uses field metres. The infield follows the outer fade of Group01 draws 1 and 2, including the home apron. Its edge uses the same distance calculation as DK Jungle. The raised mound uses the collision surface. `web/palaceScene.js` batches the masonry, plaster and trim separately and keeps the original faceted head. Section 3 draws 69–72 give the corner towers their hexagonal plan, open arches and 59.19 m finial height. The exterior closes the backs of the sets for island views. The home rugs run from −3.54 to 1.69 m along the field axis. The four dugout palms stand just inside the wall to clear the collision surface. The monument in `web/palaceBust.js` uses the original collision faces, a striped dome and procedural gold shading. Only the optional [reference viewer](tools/reference/README.md) needs the matching editor checkout. The doors and terrace use the existing stepped ground. A gold cup stands on the small statue plinth. The four braziers share a single animated draw, using the park clock and noise texture. Enable **Motion** in Studio to preview them. The dugout and architectural collision triangles still participate in raycasts.
+
+In Rio, `web/palace.js` uses the 4.5 m bite radius, seven chain links per Chomp and the hop parameters from PyRio. The jaw, chain drape, return hops and rotor motion are visual approximations. The sand column combines the silhouettes of sections 13 and 15. Its spin direction comes from the capture event and it slows over 150 frames after release, following `palaceNadoLogic` in `sta_c2.c`.
+
+Run `node tools/check-palace.mjs` with Studio running to test both gates, both spin directions, Chomp lunges, returns and replay seeks using simulated hits.
+
 ## DK Jungle reference
 
 Compare **Game view** and **Plate** with the [corrected editor viewer](http://127.0.0.1:5278/?park=19). Use entry 19, section 3, Group01 for the static field. Run `python3 tools/check_dk_field.py /path/to/park.glb` to compare 411 SVG vertices on the dirt, banks, wooden pads, rims and mound. The chalk and red paint are separate. The river and raised pitching surface use the collision mesh. The original out-of-play triangles still stop home-run replays, while the visible scenery is built in `web/jungle.js`.

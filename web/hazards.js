@@ -25,6 +25,7 @@
 
 import * as THREE from 'three';
 import { launcherCarriage, riverPatrol } from './jungle.js';
+import { buildChomp, buildTornado } from './palace.js';
 import { batch } from './batch.js';
 import { gardenFountain, gardenHedge } from './garden.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -86,12 +87,22 @@ function batchParts(group, parts) {
 
 // Mario's five beach palms have tall curved trunks and two tiers of folded
 // fronds. Batch the blades per crown so the replay can sway them together.
-function buildBeachPalm(spec, shadows) {
+function buildPalmCrown(spec, shadows, palace = false) {
   const g = new THREE.Group();
-  const trunk = new THREE.CylinderGeometry(0.66, 1.05, 23, 9, 12);
+  // Entry 23, section 17 has a straight trunk and seven folded leaves.
+  // Keep its base on the placement, including beside the two dugouts.
+  const trunk = palace
+    ? new THREE.CylinderGeometry(0.28, 0.42, 9.9, 7, 11)
+    : new THREE.CylinderGeometry(0.66, 1.05, 23, 9, 12);
   const pos = trunk.attributes.position;
   const bark = [];
   for (let i = 0; i < pos.count; i++) {
+    if (palace) {
+      const h = pos.getY(i) + 4.95;
+      pos.setY(i, h);
+      bark.push(...new THREE.Color(Math.round(h / 0.9) % 2 ? '#b69061' : '#9e7954').toArray());
+      continue;
+    }
     const t = pos.getY(i) / 23 + 0.5;
     pos.setXYZ(i, pos.getX(i) - 3 * t * t, 25 * t - 4, pos.getZ(i));
     bark.push(...new THREE.Color(Math.round(t * 12) % 2 ? '#be8151' : '#d69a60').toArray());
@@ -101,15 +112,18 @@ function buildBeachPalm(spec, shadows) {
   g.add(mesh(trunk, mat('#ffffff', { vertexColors: true }), shadows));
   const vertices = [],
     colors = [];
-  for (let i = 0; i < 12; i++) {
+  const fronds = palace ? 7 : 12;
+  for (let i = 0; i < fronds; i++) {
     const high = i % 2,
-      a = (TAU * i) / 12,
+      a = (TAU * i) / fronds,
       len = (high ? 9.6 : 11.3) + Math.sin(i * 5);
-    const leaf = new THREE.Color(high ? '#83d642' : '#3cb442');
+    const leaf = new THREE.Color(palace ? (high ? '#80b74e' : '#4d983f') : high ? '#83d642' : '#3cb442');
     const point = (u, v) => {
-      const x = u * len,
-        w = v * 2.05 * Math.sin(Math.PI * u) ** 0.64;
-      const y = (high ? 13 : 8) * u * (1 - u) - (high ? 0.5 : 6) * u * u - Math.abs(w) * 0.47;
+      const x = u * (palace ? 4.76 + 0.54 * Math.sin(i * 4) : len),
+        w = v * (palace ? 0.94 : 2.05) * Math.sin(Math.PI * u) ** 0.64;
+      const arch = palace ? (high ? 7.4 : 4.4) : high ? 13 : 8;
+      const drop = palace ? (high ? 0.48 : 2.45) : high ? 0.5 : 6;
+      const y = arch * u * (1 - u) - drop * u * u - Math.abs(w) * 0.47;
       return [x * Math.cos(a) - w * Math.sin(a), y, x * Math.sin(a) + w * Math.cos(a)];
     };
     for (let j = 0; j < 7; j++)
@@ -132,10 +146,17 @@ function buildBeachPalm(spec, shadows) {
   blade.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   blade.computeVertexNormals();
   const crown = mesh(blade, mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide }), shadows);
-  crown.position.set(-3, 21, 0);
+  crown.position.set(palace ? 0 : -3, palace ? 9.86 : 21, 0);
   g.add(crown);
   g.scale.setScalar(spec.scale || 1);
   g.position.set(...spec.pos);
+  if (palace) g.name = spec.id;
+  if (palace && spec.pos[1] === 0) {
+    // The placement marks on either side of the dugout lie in the collision
+    // wall. Keep the trunk and its flared foot entirely on the playing side.
+    const outer = spec.pos[2] > 0;
+    g.position.set(Math.sign(spec.pos[0]) * (outer ? 36.78 : 21.38), 0, outer ? 8.83 : -5.84);
+  }
   g.rotation.y = rad(spec.yaw || 0);
   return {
     object: g,
@@ -146,7 +167,8 @@ function buildBeachPalm(spec, shadows) {
 }
 
 function buildPalm(spec, { shadows, theme }) {
-  if (theme.surface === 'island') return buildBeachPalm(spec, shadows);
+  if (theme.surface === 'palace') return buildPalmCrown(spec, shadows, true);
+  if (theme.surface === 'island') return buildPalmCrown(spec, shadows);
   const g = new THREE.Group();
   const trunkMat = mat(theme.props?.trunk || '#8a6a45');
   const leafMat = mat(theme.props?.leaf || '#3f9a3c', { side: THREE.DoubleSide });
@@ -277,21 +299,65 @@ function buildStarPad(spec, { theme }) {
   const g = new THREE.Group();
   const sand = !!spec.sand;
   const flat = (geo, color, z, basic = false) => {
-    const m = new THREE.Mesh(geo, basic ? glowMat(color, { side: THREE.DoubleSide })
-      : new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(
+      geo,
+      basic
+        ? glowMat(color, { side: THREE.DoubleSide })
+        : new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide }),
+    );
     m.position.z = z;
     g.add(m);
     return m;
   };
   let star;
   if (sand) {
-    // pressed into the sand: a darker groove round a paler star
-    flat(new THREE.ShapeGeometry(starShape(2.95, 1.3)), theme.props?.sandPad || '#b08d55', 0.01);
-    star = flat(new THREE.ShapeGeometry(starShape(2.45, 1.08)), theme.props?.sandStar || '#e6d3a0', 0.03);
+    // Continuous vertex shading across the five ridges. Let the sand
+    // texture show through the centre and fade the skirt into the field.
+    const positions = [],
+      colors = [];
+    function point(i, skirt = false) {
+      const angle = (i * Math.PI) / 5;
+      const r = (i % 2 ? 0.96 : 2.01) * (skirt ? 1.56 : 1);
+      return [Math.sin(angle) * r, -Math.cos(angle) * r, skirt ? 0 : i % 2 ? 0.37 : 0.25];
+    }
+    function vertex(p, alpha) {
+      const shade = new THREE.Color('#ffdf8e').lerp(new THREE.Color('#a96938'), 0.59 + 0.38 * Math.tanh(p[0]));
+      positions.push(...p);
+      colors.push(...shade.toArray(), alpha);
+    }
+    for (let i = 0; i < 10; i++) {
+      const a = point(i),
+        b = point(i + 1),
+        c = point(i, true),
+        d = point(i + 1, true);
+      vertex([0, 0, 0.37], 0.51);
+      vertex(a, 0.68);
+      vertex(b, 0.68);
+      vertex(a, 0.68);
+      vertex(c, 0);
+      vertex(b, 0.68);
+      vertex(b, 0.68);
+      vertex(c, 0);
+      vertex(d, 0);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+    geo.computeVertexNormals();
+    star = flat(geo, 0xffffff, 0);
+    Object.assign(star.material, {
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      forceSinglePass: true,
+    });
   } else {
     flat(new THREE.RingGeometry(2.55, 3.25, 28), theme.props?.padRing || '#3f8f2c', 0.01);
     const spike = new THREE.Shape();
-    spike.moveTo(-0.52, 0); spike.lineTo(0.52, 0); spike.lineTo(0, 1.0); spike.closePath();
+    spike.moveTo(-0.52, 0);
+    spike.lineTo(0.52, 0);
+    spike.lineTo(0, 1.0);
+    spike.closePath();
     const spikeGeo = new THREE.ShapeGeometry(spike);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
@@ -299,20 +365,24 @@ function buildStarPad(spec, { theme }) {
       m.position.set(Math.sin(a) * 3.0, Math.cos(a) * 3.0, 0.02);
       m.rotation.z = -a;
     }
-    batchParts(g, g.children.filter(child => child.geometry === spikeGeo));
+    batchParts(
+      g,
+      g.children.filter((child) => child.geometry === spikeGeo),
+    );
     flat(new THREE.CircleGeometry(2.6, 28), theme.props?.pad || '#7d7658', 0.015);
     star = flat(new THREE.ShapeGeometry(starShape(2.15, 0.95)), theme.props?.padStar || '#e2cf8c', 0.03, true);
   }
   const starMat = star.material;
   starMat.userData.baseColor = starMat.color.clone();
   if (spec.upright) {
-    g.rotation.y = rad(spec.yaw || 0) + Math.PI;     // faces the field
+    g.rotation.y = rad(spec.yaw || 0) + Math.PI; // faces the field
   } else {
-    g.rotation.x = -Math.PI / 2;                     // lies on the ground
+    g.rotation.x = -Math.PI / 2; // lies on the ground
   }
   g.position.set(spec.pos[0], spec.upright ? spec.pos[1] : Math.max(spec.pos[1], 0) + 0.05, spec.pos[2]);
   return {
-    object: g, pulse: starMat,
+    object: g,
+    pulse: sand ? null : starMat,
     play: (frame, events) => {
       const hit = events.find((e) => e.type === 'star');
       const since = hit ? frame - hit.frame : -1;
@@ -321,7 +391,10 @@ function buildStarPad(spec, { theme }) {
       if (since >= 0 && since < 30) star.scale.setScalar(1 + since / 12);
       else star.scale.setScalar(1);
     },
-    reset: () => { star.visible = true; star.scale.setScalar(1); },
+    reset: () => {
+      star.visible = true;
+      star.scale.setScalar(1);
+    },
   };
 }
 
@@ -482,130 +555,6 @@ function buildFireGrate(spec, { glow, glowTexture }) {
       ball.visible = y > -1;
       ball.position.set(spec.pos[0] + flight.vx * f, y, spec.pos[2] + flight.vz * f);
       ball.scale.setScalar(1 + 0.12 * Math.sin(t * 22));
-    },
-  };
-}
-
-function buildChomp(spec, { shadows }) {
-  const g = new THREE.Group();
-  const body = new THREE.Group();
-  const R = 4.2;
-  const shell = mesh(new THREE.SphereGeometry(R, 20, 14), new THREE.MeshStandardMaterial({ color: '#17171c', roughness: 0.35, metalness: 0.2 }), shadows);
-  body.add(shell);
-  // lit, not glowing: a glowing white blooms the grin into a blob
-  const white = new THREE.MeshStandardMaterial({ color: '#f2efe6', roughness: 0.6, emissive: '#f2efe6', emissiveIntensity: 0.22 });
-  for (const sx of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.95, 12, 8), white);
-    eye.position.set(R * 0.72, R * 0.42, sx * R * 0.38);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), new THREE.MeshBasicMaterial({ color: '#101014' }));
-    pupil.position.set(R * 0.92, R * 0.44, sx * R * 0.36);
-    body.add(eye, pupil);
-  }
-  // a grin of teeth round the front
-  const jaw = new THREE.Group();
-  for (let i = -4; i <= 4; i++) {
-    const a = (i / 4) * 1.05;
-    for (const sy of [-1, 1]) {
-      const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.1, 4), white);
-      tooth.position.set(Math.cos(a) * R * 0.97, -R * 0.12 + sy * 0.5, Math.sin(a) * R * 0.97);
-      tooth.rotation.z = sy > 0 ? Math.PI : 0;
-      jaw.add(tooth);
-    }
-  }
-  batchParts(jaw, [...jaw.children]);
-  body.add(jaw);
-  body.position.y = spec.bite.centerY;
-  g.add(body);
-  // chain to the stake
-  const linkGeo = new THREE.TorusGeometry(0.55, 0.16, 6, 10);
-  const linkMat = mat('#3a3a44', { metalness: 0.4, roughness: 0.5 });
-  const links = [];
-  for (let i = 0; i < 8; i++) { const l = mesh(linkGeo, linkMat, false); links.push(l); g.add(l); }
-  const post = mesh(new THREE.CylinderGeometry(0.45, 0.6, 2.2, 8), mat('#6b5a44'), shadows);
-  const shadow = blobShadow(R * 0.95);
-  g.add(post, shadow);
-
-  const home = new THREE.Vector3(...spec.pos);
-  const stake = new THREE.Vector3(...spec.stake);
-  const cur = home.clone();
-  const place = () => {
-    body.position.set(cur.x, cur.y + spec.bite.centerY, cur.z);
-    shadow.position.set(cur.x, 0.05, cur.z);
-    post.position.set(stake.x, 1.1, stake.z);
-    for (let i = 0; i < links.length; i++) {
-      const k = (i + 0.5) / links.length;
-      const sag = Math.sin(k * Math.PI) * 1.6;
-      links[i].position.set(stake.x + (cur.x - stake.x) * k, 0.9 + (cur.y + spec.bite.centerY - 2.6) * k - sag + 1.2, stake.z + (cur.z - stake.z) * k);
-      links[i].rotation.set(i % 2 ? Math.PI / 2 : 0, Math.atan2(cur.x - stake.x, cur.z - stake.z), 0);
-    }
-  };
-  const face = (x, z) => { body.rotation.y = -Math.atan2(z - cur.z, x - cur.x); };
-  face(0, 20);
-  place();
-  return {
-    object: g,
-    idle: (t) => {
-      cur.copy(home);
-      cur.y = Math.abs(Math.sin(t * 2.1 + home.x)) * 0.7;      // restless hop on the spot
-      face(0, 30);
-      place();
-    },
-    play: (frame, events) => {
-      const lunge = events.find((e) => e.result === 'lunge');
-      if (!lunge || frame < lunge.frame) return;
-      // straight hops toward where the ball was when it charged
-      const dir = new THREE.Vector3(lunge.pos[0] - home.x, 0, lunge.pos[2] - home.z).normalize();
-      const L = spec.lunge;
-      let x = home.x, z = home.z, y = 0, vy = L.hopVy;
-      const n = Math.min(frame - lunge.frame, 240);
-      for (let i = 0; i < n; i++) {
-        const nx = x + dir.x * L.speed, nz = z + dir.z * L.speed;
-        if (Math.hypot(nx - stake.x, nz - stake.z) > L.maxChain) break;
-        x = nx; z = nz; y = Math.max(0, y + vy); vy -= L.gravity;
-        if (y <= 0 && vy < 0) vy = 0.2;
-      }
-      cur.set(x, y, z);
-      face(x + dir.x, z + dir.z);
-      const bite = events.find((e) => e.result === 'bite');
-      jaw.scale.y = bite && frame >= bite.frame && frame < bite.frame + 12 ? 0.4 : 1;
-      place();
-    },
-  };
-}
-
-function buildTornado(spec, { theme }) {
-  const g = new THREE.Group();
-  const color = theme.props?.tornado || '#d9c08a';
-  const rings = [];
-  for (let i = 0; i < 9; i++) {
-    const k = i / 8;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9 + k * 3.6, 0.28 + k * 0.25, 5, 18, TAU * 0.82),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.2 + 0.25 * (1 - k), depthWrite: false }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = -6.4 + k * 10;
-    rings.push(ring);
-    g.add(ring);
-  }
-  g.position.set(...spec.pos);
-  let spin = 0;
-  const turn = (t, speed, swell) => {
-    spin = t * speed;
-    rings.forEach((r, i) => {
-      r.rotation.z = spin * (1 + i * 0.07) + i;
-      r.position.x = Math.sin(t * 1.7 + i * 0.6) * 0.25 * (i / 8);
-      r.scale.setScalar(swell);
-    });
-  };
-  return {
-    object: g,
-    idle: (t) => { g.position.y = spec.pos[1] + Math.sin(t * 1.8) * spec.bob; turn(t, 2.2, 0.8); },
-    play: (frame, events) => {
-      const cap = events.find((e) => e.type === 'capture');
-      if (!cap || frame < cap.frame) return;
-      const rel = events.find((e) => e.type === 'release');
-      const active = !rel || frame < rel.frame + 60;
-      // 4 degrees a frame while it holds the ball
-      turn(frame / 60, (cap.spin || 1) * rad(spec.spin) * 60, active ? 1.15 : 0.8);
     },
   };
 }

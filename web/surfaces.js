@@ -64,9 +64,16 @@ const kinds = [
   'shelf',
   'baseWood',
   'millstone',
+  'pen',
+  'parapet',
+  'palaceStone',
+  'sandFan',
+  'stucco',
 ];
 
 export function fieldSurface(park, style, id) {
+  if (park === 'palace' && id === 'infield') return 'sandFan';
+  if (park === 'palace' && id) return 'plain';
   if (park === 'jungle') {
     if (['pads', 'mound', 'plate'].includes(id)) return 'platform';
     if (id === 'rings' || id === 'inset') return 'platform';
@@ -360,10 +367,76 @@ const junglePatterns = `
   }
 `;
 
-const patterns = (garden, jungle) => `
+const palacePatterns = `
+  if (kind == 7 || kind == 49) {
+    vec2 q = abs(p - vec2(0.,17.85));
+    float r = length(q);
+    float sand = grain(p*.61)*.11 + grain(p*4.)*.16 + grain(p*21.)*.17;
+    if (r < 4.05) {
+      float ring = smoothstep(3.77,3.97,r) + .67*(1.-smoothstep(.035,.093,abs(r-3.49)));
+      return vec3(.234,.164,.213)*(1.07 + sand - .44*ring - .21*r/4.);
+    }
+    if (kind == 49) {
+      float edge = texture2D(soilEdge,(vec2(-p.x,p.y)+vec2(48.,20.))/vec2(96.,128.)).r;
+      c = mix(outerSand,c,smoothstep(.0,.48,edge+.14*sand));
+    }
+    float wave=sin(.78*p.y+sin(p.x*.47)+sin(p.y*.41)+.47*p.x);
+    return c*(1.+sand+.034*wave);
+  }
+  if (kind == 46) {
+    // Run the mosaic continuously round each pen, including across
+    // independently triangulated wall segments.
+    float h=rioP.y;
+    float u=atan(p.y-40.,abs(p.x)-59.)*8.;
+    vec2 v=vec2(u/3.7,h/1.45);
+    v.x+=.5*mod(floor(v.y),2.);
+    float edge=max(seam(v.x,.019),seam(v.y,.025));
+    float band=abs(h-7.);
+    float zig=abs(fract(u*.41)-.5)*1.48;
+    vec3 gold=vec3(.97,.53,.118);
+    vec3 tile=mix(vec3(.34,.085,.095),vec3(.92,.39,.066),smoothstep(.68,.8,band+zig));
+    tile=mix(tile,gold,1.-smoothstep(.055,.124,abs(zig+band-.74)));
+    tile=mix(tile,gold,smoothstep(.55,.67,band));
+    tile=mix(tile,vec3(.052,.39,.42),smoothstep(.75,.84,band)*(1.-smoothstep(1.16,1.25,band)));
+    float shade=1.-.34*smoothstep(56.,65.,abs(p.x));
+    return mix(tile,c,smoothstep(1.37,1.46,band))*shade*(1.-.3*edge+.09*grain(floor(v)+.5));
+  }
+  if (kind == 47) {
+    float h=rioP.y;
+    float u=rioPanel.x;
+    float wave = h+.12*cos(u*1.82);
+    vec2 v=vec2(u/2.43,h/.58);
+    float joint=max(seam(v.y,.045),seam(v.x+.5*floor(v.y),.016));
+    float edge=1.-smoothstep(.14,.21,abs(wave-4.03));
+    c*=.84+.12*grain(p*1.3);
+    c*=1.-.12*seam((wave-2.06)/1.4,.039);
+    c*=mix(vec3(1.),vec3(.89,.78,.76),1.-smoothstep(1.62,2.06,wave));
+    c=mix(c,c*vec3(.45,.26,.23)*(1.-.37*joint),1.-smoothstep(.74,.87,wave));
+    c=mix(c,c*vec3(.74,.61,.51),1.-smoothstep(2.32,2.45,h+.33*abs(cos(u*.92))));
+    c=mix(c,c*vec3(.46,.23,.66),edge);
+    return c*(1.+.22*smoothstep(4.51,4.64,h));
+  }
+  if(kind==48 || kind==50) {
+    vec2 v=rioPanel/vec2(2.7,1.42);
+    v.x+=.5*mod(floor(v.y),2.);
+    float joint=max(seam(v.x,.023),seam(v.y,.037));
+    float block=.16*grain(floor(v)+.5)-.38*joint+.07*seam(v.y-.07,.03);
+    if(kind==48) return c*(1.+.064*grain(rioPanel*1.7)+block);
+    // Broad patches of exposed masonry and a shallow scalloped cornice.
+    float wear=grain(rioPanel*vec2(.071,.054))+.31*grain(rioPanel*.24)+.12*grain(rioPanel*.55);
+    float brick=1.-smoothstep(-.19,-.156,wear);
+    float arc=length(vec2(fract(rioPanel.x/2.34)-.5,(rioPanel.y-1.98)/2.34));
+    float moulding=1.-smoothstep(.026,.068,abs(arc-.52));
+    vec3 plaster=c*(1.+.07*grain(rioPanel*.89)-.22*moulding*step(rioPanel.y,2.));
+    return mix(plaster,c*vec3(.55,.455,.46)*(1.+block),brick*smoothstep(2.,2.22,rioPanel.y));
+  }
+`;
+
+const patterns = (garden, jungle, palace) => `
 uniform sampler2D rioNoise;
 uniform float rioTime;
 uniform bool rioNight;
+${palace ? 'uniform sampler2D soilEdge; uniform vec3 outerSand;' : ''}
 ${jungle ? 'uniform sampler2D soilEdge; uniform vec3 jungleGrass; uniform vec3 jungleDirt;' : ''}
 varying vec3 rioP;
 varying vec2 rioPanel;
@@ -383,6 +456,7 @@ vec3 finishSurface(vec3 c) {
   if (kind == 0) return c;
   ${garden ? gardenPatterns : ''}
   ${jungle ? junglePatterns : ''}
+  ${palace ? palacePatterns : ''}
   if (kind == 22 || kind == 23) {
     if (kind == 23) {
       // A narrow kraft edge around each cut panel and a pale folded lip.
@@ -581,15 +655,17 @@ export function createSurfaces(islandNight = false, park) {
   const soilEdge = { value: null },
     jungleGrass = { value: new THREE.Color() },
     jungleDirt = { value: new THREE.Color() };
-  const shaderPatterns = patterns(park === 'garden', park === 'jungle');
+  const outerSand = { value: new THREE.Color() };
+  const shaderPatterns = patterns(park === 'garden', park === 'jungle', park === 'palace');
   function shade(material, kind) {
     // A constant attribute for a vector layer, per-triangle data for the bowl.
     const mode = kind ? kinds.indexOf(kind) : -1;
     material.customProgramCacheKey = () =>
-      'rio-surface-' + mode + (['garden', 'jungle'].includes(park) ? '-' + park : '');
+      'rio-surface-' + mode + (['garden', 'jungle', 'palace'].includes(park) ? '-' + park : '');
     material.onBeforeCompile = (shader) => {
       shader.uniforms.rioNoise = { value: tile };
       shader.uniforms.rioTime = time;
+      if (park === 'palace') Object.assign(shader.uniforms, { soilEdge, outerSand });
       if (park === 'jungle') Object.assign(shader.uniforms, { soilEdge, jungleGrass, jungleDirt });
       shader.uniforms.rioNight = { value: islandNight };
       shader.vertexShader = shader.vertexShader
@@ -609,7 +685,7 @@ export function createSurfaces(islandNight = false, park) {
         #include <begin_vertex>
         rioP = (modelMatrix * vec4(position,1.)).xyz;
         rioKind = ${mode < 0 ? 'finish' : mode.toFixed(1)};
-        rioPanel = ${mode < 0 || kind === 'cardboard' || kind === 'boxwood' || kind === 'cascade' || kind === 'river' || kind === 'staves' || kind === 'lumber' || kind === 'millstone' || (mode >= 24 && mode <= 27) ? 'uv' : 'rioP.xz'};
+        rioPanel = ${mode < 0 || kind === 'cardboard' || kind === 'boxwood' || kind === 'cascade' || kind === 'river' || kind === 'staves' || kind === 'lumber' || kind === 'millstone' || kind === 'palaceStone' || kind === 'stucco' || (mode >= 24 && mode <= 27) ? 'uv' : 'rioP.xz'};
       `,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -621,7 +697,13 @@ export function createSurfaces(islandNight = false, park) {
     };
   }
   return {
+    time,
+    noise: tile,
     shade,
+    setFanEdge(contour, sand) {
+      soilEdge.value = soilDistances([contour]);
+      outerSand.value.setStyle(sand);
+    },
     setSoilEdge(paths, banks, grass, dirt, tint) {
       soilEdge.value = soilDistances(paths, banks);
       jungleGrass.value.setStyle(grass).multiply(tint);

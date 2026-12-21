@@ -107,8 +107,9 @@ export function buildInfield(
   // throw targets and the actual fair/foul test untouched.
   const meadow = theme.surface === 'meadow';
   const jungle = theme.surface === 'jungle';
+  const desert = theme.surface === 'palace';
   const measured =
-    (meadow || jungle || theme.surface === 'island' || theme.surface === 'garden') &&
+    (meadow || jungle || desert || theme.surface === 'island' || theme.surface === 'garden') &&
     json.Plan?.authored &&
     !paint &&
     !classic;
@@ -117,7 +118,7 @@ export function buildInfield(
   const moundZ = diamond?.mound[2] ?? MOUND_Z;
   const infield = theme.infield || {};
   const white = new THREE.MeshLambertMaterial({
-    color: measured && jungle ? 0xffac70 : 0xf4f2ea,
+    color: measured && jungle ? 0xffac70 : measured && desert ? 0xffebbc : 0xf4f2ea,
     side: THREE.DoubleSide,
   });
 
@@ -206,7 +207,8 @@ export function buildInfield(
   plateShape.lineTo(-0.575, 0.05);
   plateShape.closePath();
   const plateGeo = new THREE.ExtrudeGeometry(plateShape, { depth: 0.1, bevelEnabled: false });
-  const plate = new THREE.Mesh(plateGeo, white);
+  const plateMaterial = measured && desert ? new THREE.MeshLambertMaterial({ color: 0xffc556 }) : white;
+  const plate = new THREE.Mesh(plateGeo, plateMaterial);
   plate.rotation.x = -Math.PI / 2;
   const [homeX, , homeZ] = diamond?.bases[0] ?? [0.05, 0, 0.25];
   if (measured) {

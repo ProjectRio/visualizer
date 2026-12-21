@@ -1,8 +1,7 @@
 // Local coordinates in map units, with the outfield towards negative Z.
 // The field stays visible through the front of each architectural silhouette.
-export function landmarks({ block, cone, dome, anchor }) {
+export function landmarks({ block, cone, anchor }) {
   const ivory = '#fff2ca',
-    gold = '#ffc039',
     slate = '#414368',
     ruby = '#b52c35';
 
@@ -35,27 +34,6 @@ export function landmarks({ block, cone, dome, anchor }) {
   block(0, 2.17, -1.88, 1.16, 1.22, 0.7, '#4c4058');
   for (const i of [-1, 1]) cone(i * 0.46, 2.7, -1.86, 0.24, 0, 0.64, ivory);
   block(0, 2.31, -1.5, 0.62, 0.62, 0.1, '#ffa51a', 0, 0.785);
-  // The desert park already has the palace walls. Accentuate its golden
-  // centrepiece, purple bands, flanking columns and entry stair.
-  anchor('Wario Palace');
-  block(0, 1.07, -2.32, 3.37, 2.1, 0.64, '#e39745');
-  for (const i of [-1, 1]) {
-    for (const z of [-1.65, 1.34]) {
-      const x = i * (z < 0 ? 1.96 : 1.64),
-        h = z < 0 ? 2.28 : 1.37;
-      cone(x, 0, z, 0.42, 0.83, h, '#ffc465', 8);
-      cone(x, h - 0.29, z, 0.45, 1, 0.24, '#713b9b', 8);
-      cone(x, h - 0.04, z, 0.53, 0, 0.66, gold, 8);
-    }
-    block(i * 1.35, 1.6, -1.95, 0.21, 0.74, 0.12, '#683775');
-  }
-  block(0, 2.12, -2.28, 3.54, 0.2, 0.85, gold);
-  dome(0, 2.48, -2.23, 0.85, 0.77, '#ffcb3b');
-  block(0, 2.06, -1.47, 1.54, 0.84, 0.21, '#673181');
-  for (let i = 0; i < 4; i++)
-    block(-0.4275 + i * 0.285, 2.07, -1.345, 0.14, 0.61, 0.08, gold, 0, i % 2 ? -0.48 : 0.48);
-  for (let i = 0; i < 4; i++)
-    block(0, 0.15 - i * 0.032, 1.97 + i * 0.17, 1.2 + i * 0.15, 0.14, 0.19, '#fff2b0');
 }
 
 export function toyPlatform({ block, cone, anchor }) {

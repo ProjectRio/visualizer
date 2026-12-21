@@ -46,12 +46,15 @@ try {
         color = new T.Color();
       const layers = new Map();
       for (const o of meshes.sort((a, b) => a.renderOrder - b.renderOrder)) {
-        const geo = o.geometry,
+        // Keep both dark silhouettes at map scale. Fine teeth, chains
+        // and the moving sand are below a pixel in the overview.
+        const chomp = o.name === 'palace-chomp';
+        const geo = chomp ? new T.SphereGeometry(o.geometry.parameters.radius, 10, 6) : o.geometry,
           attr = geo.attributes;
         if (o.name === 'garden-trim') continue;
         const plan = o.parent.name === 'field-plan';
         const peak = built.volcano && o.parent === built.volcano;
-        const precise = ['jungle-falls', 'jungle-banner', 'jungle-tent', 'jungle-pool'].includes(o.name) || (plan && (built.village || built.palace || built.volcano));
+        const precise = chomp || o.name === 'palace-bust' || (plan && name === 'Wario Palace') || ['jungle-falls', 'jungle-banner', 'jungle-tent', 'jungle-pool'].includes(o.name) || (plan && (built.village || built.palace || built.volcano));
         // A single depth-writing draw replaces the ordered SVG passes.
         // Keep successive colours apart and preserve the 6/8 cm button
         // rims and faces on Toy Field. Its SVG consists of floor studs.
@@ -60,8 +63,10 @@ try {
         const panel = name === 'Toy Field' && o !== built.base && !plan;
         const matrix = new T.Matrix4();
         // Avoid collapsing neighbouring wall faces onto the same plane.
+        // Keep the gate, its inlays and the wall behind it on distinct planes.
+        const palaceFacade = ['wario-trim', 'palace-stone', 'wario-ramparts'].includes(o.name);
         const step =
-          panel || o === built.base || o.parent === built.palace || peak || precise ? 0.25 : plan ? 1 : 1.5;
+          palaceFacade || panel || o === built.base || o.parent === built.palace || peak || precise ? 0.25 : plan ? 1 : 1.5;
         for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
           if (o.isInstancedMesh) o.getMatrixAt(k, matrix);
           matrix.premultiply(o.matrixWorld);
@@ -94,6 +99,9 @@ try {
             if (o.name === 'jungle-banner') color.set('#d89938');
             if (o.name === 'jungle-tent') color.set('#c66a4a');
             if (attr.color) color.multiply(new T.Color().fromBufferAttribute(attr.color, getIndex(0)));
+            // Keep the sand shader's raised violet centre in the flat map bake.
+            if (name === 'Wario Palace' && o === built.base &&
+                points.every(p => Math.hypot(p.x,p.z-17.85) < 4.26)) color.set('#876878');
             if (o.instanceColor) color.multiply(new T.Color().fromArray(o.instanceColor.array, k * 3));
             color.multiplyScalar(0.63 + 0.53 * Math.max(0, normal.dot(light)));
             const rgb = color.getHex();
