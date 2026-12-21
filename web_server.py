@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from rio_visualizer import api  # puts the bundled pyrio on the path first
+from rio_visualizer import api, fielding  # puts the bundled pyrio on the path first
 from pyrio import RioError
 
 ROOT = Path(__file__).resolve().parent
@@ -39,6 +39,11 @@ STATIC_TYPES = {
     ".webp": "image/webp",
     ".svg": "image/svg+xml",
 }
+
+
+class Server(ThreadingHTTPServer):
+    # The default queue of 5 refuses requests when a few pages load at once.
+    request_queue_size = 64
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -64,9 +69,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/":
             path = "/index.html"
+        if path == "/fielding":
+            path = "/fielding.html"
 
         if path == "/api/characters":
             return self.send_json({"characters": api.list_characters()})
+
+        if path == "/api/fielding/roster":
+            return self.send_json({"characters": fielding.roster()})
 
         if path == "/api/stadiums":
             return self.send_json({"stadiums": api.list_stadiums(), "default": api.DEFAULT_STADIUM})
@@ -85,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_payload(target.read_bytes(), "application/json; charset=utf-8")
 
         if path == "/api/instructions":
-            return self.send_payload(INSTRUCTIONS.read_text(), "text/plain; charset=utf-8")
+            return self.send_payload(INSTRUCTIONS.read_text(encoding="utf-8"), "text/plain; charset=utf-8")
 
         # static files from web/
         target = (WEB_DIR / path.lstrip("/")).resolve()
@@ -112,6 +122,11 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 return self.send_json({"error": "body must be a JSON object"}, 400)
             return self.send_json(api.simulate(body))
+
+        if path == "/api/fielding/scene":
+            if not isinstance(body, dict):
+                return self.send_json({"error": "body must be a JSON object"}, 400)
+            return self.send_json(fielding.scene(body))
 
         if path.startswith("/api/stat/") and not isinstance(body, dict):
             return self.send_json({"error": "body must be a JSON object"}, 400)
@@ -151,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 5261
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = Server(("127.0.0.1", port), Handler)
     print(f"RioVisualizer running at http://127.0.0.1:{port}")
     server.serve_forever()
 

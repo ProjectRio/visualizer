@@ -33,6 +33,8 @@
   .btnrow { display: flex; gap: 4px; flex-wrap: wrap; }
   .btnrow .seg { width: auto; flex: 1 0 auto; padding: 4px 8px; font-size: 12px; }
   .seg.on { background: var(--accent); color: #04151c; border-color: var(--accent); font-weight: 600; }
+  .navlink { text-align: center; text-decoration: none; color: var(--panel-fg); border: 1px solid var(--border); border-radius: 6px; }
+  .navlink:hover { border-color: var(--accent); }
   .row { margin: 7px 0; }
   .val { color: var(--accent); }
   #status { font-size: 12px; min-height: 1em; color: #ff8896; white-space: pre-wrap; }
@@ -72,6 +74,10 @@
 <div id="app">
   <div id="panel">
     <h1>RioVisualizer</h1>
+    <div class="btnrow">
+      <a class="seg navlink" href="/fielding">Fielding demos</a>
+      <a class="seg navlink" id="catchlink" href="/fielding">Could this hit be caught?</a>
+    </div>
     <div id="viewbar">
       <select id="stadium" title="Stadium"></select>
       <button class="seg on" data-mode="stream" type="button">Stream</button>

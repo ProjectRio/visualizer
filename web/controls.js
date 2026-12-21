@@ -97,7 +97,9 @@ const SECTIONS = [
 
 const STICK_KEYS = [['stick_up', '↑'], ['stick_left', '←'], ['stick_right', '→'], ['stick_down', '↓']];
 
-export async function buildControls(container, onChange) {
+// sections: titles of the SECTIONS to show (default all). initial: starting values
+// by field key, in the shape buildParams() returns; anything else starts at its default.
+export async function buildControls(container, onChange, { sections = null, initial = {} } = {}) {
   const characters = (await (await fetch('/api/characters')).json()).characters;
   const state = {};   // form state; buildParams() derives the JSON from this
   const fieldDefs = [];
@@ -134,21 +136,22 @@ export async function buildControls(container, onChange) {
     return e;
   };
 
-  for (const section of SECTIONS) {
+  for (const section of SECTIONS.filter(s => !sections || sections.includes(s.title))) {
     const details = el('details', 'section');
     details.open = section.open;
     details.appendChild(el('summary', null, section.title));
 
     for (const f of section.fields) {
       fieldDefs.push(f);
+      const first = initial[f.key] ?? f.def;
       const row = el('div', 'row');
 
       if (f.type === 'check') {
-        state[f.key] = f.def;
+        state[f.key] = first;
         const label = el('label', 'inline');
         const cb = el('input');
         cb.type = 'checkbox';
-        cb.checked = f.def;
+        cb.checked = first;
         cb.addEventListener('change', () => { state[f.key] = cb.checked; notify(); });
         label.append(cb, ' ' + f.label);
         row.appendChild(label);
@@ -157,8 +160,8 @@ export async function buildControls(container, onChange) {
         row.appendChild(el('label', null, f.label));
         const group = el('div', 'btnrow');
         for (const [k, glyph] of STICK_KEYS) {
-          state[k] = false;
-          const b = el('button', 'seg', glyph);
+          state[k] = initial[k] === true;
+          const b = el('button', state[k] ? 'seg on' : 'seg', glyph);
           b.type = 'button';
           b.addEventListener('click', () => {
             state[k] = !state[k];
@@ -170,14 +173,14 @@ export async function buildControls(container, onChange) {
         row.appendChild(group);
 
       } else if (f.type === 'radio') {
-        state[f.key] = f.def;
+        state[f.key] = first;
         row.appendChild(el('label', null, f.label));
         const group = el('div', 'btnrow');
         const buttons = [];
         for (const [value, name] of f.options) {
           const b = el('button', 'seg', name);
           b.type = 'button';
-          if (value === f.def) b.classList.add('on');
+          if (value === first) b.classList.add('on');
           b.addEventListener('click', () => {
             state[f.key] = value;
             buttons.forEach(x => x.classList.remove('on'));
@@ -190,7 +193,7 @@ export async function buildControls(container, onChange) {
         row.appendChild(group);
 
       } else if (f.type === 'select') {
-        state[f.key] = f.def;
+        state[f.key] = first;
         row.appendChild(el('label', null, f.label));
         const sel = el('select');
         const opts = f.options === 'characters'
@@ -201,20 +204,20 @@ export async function buildControls(container, onChange) {
           o.value = JSON.stringify(value);
           sel.appendChild(o);
         }
-        sel.value = JSON.stringify(f.def);
+        sel.value = JSON.stringify(first);
         sel.addEventListener('change', () => { state[f.key] = JSON.parse(sel.value); notify(); });
         row.appendChild(sel);
 
       } else if (f.type === 'slider') {
-        state[f.key] = f.def;
+        state[f.key] = first;
         const label = el('label', null, f.label + ' ');
-        const readout = el('span', 'val', String(f.def));
+        const readout = el('span', 'val', String(first));
         label.appendChild(readout);
         row.appendChild(label);
         const input = el('input');
         input.type = 'range';
         input.min = f.min; input.max = f.max; input.step = f.step;
-        input.value = f.def;
+        input.value = first;
         input.addEventListener('input', () => {
           state[f.key] = f.step >= 1 ? parseInt(input.value) : parseFloat(input.value);
           readout.textContent = input.value;
@@ -223,12 +226,13 @@ export async function buildControls(container, onChange) {
         row.appendChild(input);
 
       } else if (f.type === 'number') {
-        state[f.key] = null;
+        state[f.key] = first ?? null;
         row.appendChild(el('label', null, f.label));
         const input = el('input');
         input.type = 'number';
         input.min = f.min; input.max = f.max;
         input.placeholder = '—';
+        if (first !== undefined) input.value = first;
         input.addEventListener('input', () => {
           const v = input.value.trim();
           state[f.key] = v === '' || isNaN(+v) ? null : Math.max(f.min, Math.min(f.max, Math.trunc(+v)));
