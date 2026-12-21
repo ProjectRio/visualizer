@@ -1,7 +1,7 @@
-"""The Fielding page's scenes: jumps, wall jumps, dives, and catching a simulated hit.
+"""The Fielding page's scenes: jumps, wall jumps, dives, throws, and catching a simulated hit.
 
 Every rule and every path is pyrio's (``pyrio.geometry``: ``fielder_jump``,
-``dive``, ``wall_jump``, ``clamber``, ``attempt_catch``). This module sets up
+``dive``, ``wall_jump``, ``clamber``, ``throw_path``, ``attempt_catch``). This module sets up
 the plays the page shows, which means making up a ball to dive or leap for,
 and puts what pyrio returns on one timeline for the page to draw.
 
@@ -22,6 +22,7 @@ from typing import Any
 
 from pyrio import Ability, Character, Position, Stadium
 from pyrio.geometry import (
+    BASE_LOCATIONS,
     FIELDER_LOCKOUT_FRAMES,
     FIELDER_START_LOCATIONS,
     WALL_JUMP_FRAMES,
@@ -32,13 +33,20 @@ from pyrio.geometry import (
     DiveKind,
     Point,
     attempt_catch,
+    bobble_chance,
+    carry_path,
     clamber,
     dive,
     dive_reach,
     fielder_jump,
     fielder_reach,
+    throw_flight,
+    throw_path,
+    throw_release,
+    throw_speed_type,
     wall_at,
     wall_jump,
+    wide_throw_target,
 )
 from pyrio.sim import LiveBallOutcome, play_out, simulate_hit
 
@@ -212,6 +220,37 @@ def _largest(fits: Callable[[float], bool], low: float, high: float, steps: int)
 def _position(body: dict[str, Any], default: Position) -> Position:
     value = body.get("position")
     return default if value in (None, "auto") else Position(int(value))
+
+
+def _brings_the_ball(fielder: _Fielder) -> bool:
+    return fielder.has(Ability.SUCTION) or fielder.has(Ability.MAGICAL_CATCH)
+
+
+def _special_stats(fielder: _Fielder, tried: Dive | None) -> list[dict[str, str]]:
+    if tried is None or tried.held_from is None:
+        return []
+    ability = "Suction" if fielder.has(Ability.SUCTION) else "Magical Catch"
+    return [_stat(ability, f"{len(tried.held_path) - 1} frames to bring it in")]
+
+
+def _special_notes(fielders: Sequence[_Fielder]) -> list[str]:
+    notes = []
+    if any(f.has(Ability.TONGUE_CATCH) for f in fielders):
+        notes.append(
+            "Tongue Catch is a normal dive with a different animation. What helps is Yoshi's "
+            "dive range, the longest in the game."
+        )
+    if any(f.has(Ability.SUCTION) for f in fielders):
+        notes.append(
+            "Suction: Birdo doesn't move. The ball stops 10 frames before it would be caught "
+            "and floats in over those 10. The reach still counts the run-up that isn't made."
+        )
+    if any(f.has(Ability.MAGICAL_CATCH) for f in fielders):
+        notes.append(
+            "Magical Catch: the same, but the ball takes 45 frames to come in, so the catch is "
+            "35 frames later than anyone else's."
+        )
+    return notes
 
 
 # ------------------------------------------------------------------ jump
@@ -411,6 +450,10 @@ def _dive_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
             pose = "stand" if tried.kind is DiveKind.RUNNING else "dive"
             verdict = _DIVE_WORDS[tried.kind]
             seen = flight[start : pressed + tried.frames + 1] if is_caught else flight[start:]
+            if tried.held_from is not None:
+                seen = flight[start : pressed + tried.held_from] + list(tried.held_path)
+            if _brings_the_ball(fielder):
+                pose = "stand"
         sliding = fielder.has(Ability.SLIDING_CATCH)
         rings = []
         if reach.running > 0:
@@ -453,6 +496,7 @@ def _dive_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
                         else "Only way to dive this early",
                     ),
                     _stat("Can start", f"{reach.window[0]} to {reach.window[1]} frames ahead"),
+                    *_special_stats(fielder, tried),
                 ],
                 pose=pose,
             )
@@ -487,6 +531,7 @@ def _dive_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
             "Too early or too far, the press is a jump instead. A sprinting fielder dives and "
             "misses.",
         ]
+    out["notes"] += _special_notes(fielders)
 
 
 def _dive_from_contact(body: dict[str, Any], out: dict[str, Any]) -> None:
@@ -825,6 +870,8 @@ def _attempt_actor(
         CatchKind.WALL_JUMP: "wall",
         CatchKind.CLAMBER: "climb",
     }.get(kind, "stand") if kind is not None else "stand"
+    if kind is CatchKind.DIVE and _brings_the_ball(fielder):
+        pose = "stand"
     a = fielder.attributes
     zone = _standing_zone(fielder)
     if kind is CatchKind.JUMP:
@@ -837,7 +884,7 @@ def _attempt_actor(
     return _actor(
         fielder,
         path=attempt.path,
-        ball=flight[: attempt.frame + 1] if attempt.is_caught else flight,
+        ball=attempt.ball_path if attempt.is_caught else flight,
         press=attempt.press_frame,
         catch=attempt.frame if attempt.is_caught else None,
         verdict=verdict,
@@ -893,6 +940,16 @@ def _hit_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
             if t is not best and t.kind is not None
         ]
         extra = [_stat("Playing", best.position.label)]
+        if best.kind is not None:
+            odds = bobble_chance(
+                fielder.character, best.kind, is_centred=best.kind is not CatchKind.RUNNING
+            )
+            extra.append(
+                _stat(
+                    "Chance of a bobble",
+                    "None, Super Catch" if fielder.has(Ability.SUPER_CATCH) else f"{odds:.0%}",
+                )
+            )
         if chosen in (None, "auto"):
             extra.append(_stat("Could also catch it", ", ".join(others) if others else "Nobody"))
         # A miss goes on to do whatever it does in the park; a catch ends it.
@@ -916,8 +973,182 @@ def _hit_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
         "Catchable means the best a player could do: a perfect read, running straight there "
         "and mashing sprint from the first frame they can move.",
         "The order tried is standing, dive, jump, wall jump, clamber. Hazards that could block "
-        "a fielder, bobbles, and Suction, Tongue Catch and Magical Catch aren't included.",
+        "a fielder, and bobbles aren't included. The odds of a "
+        "bobble are for a ball that wasn't hit hard.",
     ]
+
+
+# ------------------------------------------------------------------ throws
+
+_BASE_NAMES = ("home", "first", "second", "third")
+_THROW_WORDS = {3: "Full speed", 5: "Easier", 7: "Lob", 8: "Toss"}
+_HAND = 0.75  # of the catch height: about where recorded throws leave the hand
+_SIDE_BY_SIDE = 2.5
+
+
+def _throw_scene(body: dict[str, Any], out: dict[str, Any]) -> None:
+    park = _park(body)
+    fielders = _fielders(body)
+    position = _position(body, Position.SHORTSTOP)
+    base = _frames(body, "base", 1, 0, 3)
+    target = BASE_LOCATIONS[base]
+    receiver = Character(int(body.get("receiver", 0)))
+    flick = body.get("flick", "none")
+    chemistry = body.get("chemistry", "none")
+    runner = body.get("runner", "yes") == "yes"
+    carrying = body.get("by") == "carry"
+    start = FIELDER_START_LOCATIONS[position]
+    from_base = math.dist(start[::2], target[::2])
+    glove = receiver.attributes.catch_height * 1.2
+
+    def send(fielder: _Fielder, feet: Point, *, wide: bool = False) -> Any:
+        """(release, flight, path, laser, speed type) of a throw from ``feet``."""
+        hand = (feet[0], fielder.attributes.catch_height * _HAND, feet[2])
+        kind = throw_speed_type(hand, target, is_runner_going=runner)
+        laser = fielder.has(Ability.LASER_BEAM) and base == 0 and runner
+        flight = throw_flight(
+            fielder.character,
+            receiver,
+            hand,
+            target,
+            is_superstar=fielder.is_superstar,
+            is_flicked=flick != "none",
+            is_in_hand=flick == "hand",
+            is_chemistry=chemistry == "good",
+            is_laser=laser,
+            speed_type=kind,
+        )
+        aim = target
+        if wide:
+            aim = wide_throw_target(hand, target, 0.5)
+            # It isn't stopped at the base, so follow it a little further.
+            aim = tuple(h + (t - h) * 1.35 for h, t in zip(hand, aim, strict=True))
+        ball = throw_path(park, flight, hand, aim)
+        release = throw_release(fielder.character, hand, target, speed_type=kind)
+        return release, flight, ball, laser, kind
+
+    series = []
+    # Side by side, each as far from the base as the position is.
+    step = math.degrees(_SIDE_BY_SIDE / from_base)
+    for i, (fielder, angle) in enumerate(zip(fielders, _spread(len(fielders), step), strict=True)):
+        a = fielder.attributes
+        feet = _turned((start[0], 0.0, start[2]), angle, target)
+        held = a.catch_height * _HAND
+        line: list[tuple[float, float]] = []
+        away = [(feet[n] - target[n]) / from_base for n in (0, 2)]
+        for d in range(6, 100, 3):
+            there: Point = (target[0] + away[0] * d, 0.0, target[2] + away[1] * d)
+            if carrying:
+                run = carry_path(
+                    fielder.character, there, target, is_superstar=fielder.is_superstar
+                )
+                line.append((d, len(run) - 1))
+            else:
+                release, _, ball, _, _ = send(fielder, there)
+                if ball.is_there:
+                    line.append((d, release.frames + ball.frames))
+        series.append(_series(fielder, line))
+        if carrying:
+            path = list(
+                carry_path(fielder.character, feet, target, is_superstar=fielder.is_superstar)
+            )
+            moving = [(p[0], held, p[2]) for p in path]
+            total = len(path) - 1
+            top = a.jogging_speed * (2.25 if fielder.has(Ability.BALL_DASH) else 1.0)
+            stats = [
+                _stat("Frames to get there", str(total)),
+                _stat("Seconds", total / 60),
+                _stat("Top speed with the ball", f"{top:.3f}"),
+                _stat("Ball Dash", "Yes, 2.25 times" if fielder.has(Ability.BALL_DASH) else "No"),
+            ]
+            verdict, is_there = f"There in {total} frames", True
+        else:
+            release, flight, ball, laser, kind = send(fielder, feet, wide=chemistry == "bad")
+            hand = ball.path[0]
+            moving = [hand] * release.frames + list(ball.path)
+            total = len(moving) - 1
+            path = [feet] * len(moving)
+            is_there = ball.is_there and chemistry != "bad"
+            if chemistry == "bad":
+                verdict = "Goes wide"
+            elif not ball.is_there:
+                verdict = "Stops short"
+            elif ball.height > glove and _THROW_WORDS[kind] != "Toss":
+                verdict = "Over the receiver's head"
+                is_there = False
+            else:
+                verdict = f"There in {total} frames"
+            stats = [
+                _stat("Lets go after", f"{release.frames} frames"),
+                _stat("In the air for" if not ball.bounces else "On its way for",
+                      f"{ball.frames} frames"),
+                _stat("Seconds in all", total / 60),
+                _stat("Speed", f"{flight.speed:.3f}"),
+                _stat("Aimed up", f"{math.degrees(flight.angle):.1f}°"),
+                _stat("Arrives", f"{ball.height:.2f} high"),
+                _stat("Bounces", str(len(ball.bounces))),
+                _stat("Throw", _THROW_WORDS[kind] + (", long" if release.is_long else "")),
+            ]
+            if chemistry == "bad":
+                # It's followed past the base, so these wouldn't be about reaching it.
+                stats = [s for s in stats if s["label"] in ("Lets go after", "Speed", "Throw")]
+            if fielder.has(Ability.LASER_BEAM):
+                stats.append(_stat("Laser Beam", "Yes, 1.3 times" if laser else "Only to get a runner at home"))
+            if fielder.has(Ability.QUICK_THROW):
+                stats.append(_stat("Quick Throw", "No wind-up"))
+        actor = _actor(
+            fielder,
+            path=path,
+            ball=moving,
+            press=None,
+            catch=total if is_there else None,
+            verdict=verdict,
+            is_caught=is_there,
+            zone=_standing_zone(fielder),
+            rings=[_ring(target, receiver.attributes.catch_radius, "plain", "Receiver")]
+            if i == 0
+            else [],
+            stats=stats,
+        )
+        actor["facing"] = [target[0] - feet[0], target[2] - feet[2]]
+        out["actors"].append(actor)
+    out["curves"] = _curve(
+        f"Frames to get the ball to {_BASE_NAMES[base]}", "Distance from the base", "Frames", series
+    )
+    if carrying:
+        out["notes"] = [
+            "Anyone holding the ball stands still for 6 frames, then speeds up over 15. Nobody "
+            "can sprint with it.",
+            "Ball Dash (Monty and Goomba) is written as 1.5 times, but the game applies it "
+            "twice, so it's 2.25 times. That's from reading the code, not timed in the game.",
+        ]
+        return
+    out["notes"] = [
+        "Time counts from the frame the game takes the throw: a wind-up of 6 frames (12 from "
+        "the middle of the outfield out, none with Quick Throw), the throwing animation, then "
+        "the flight. Getting up after a dive isn't included.",
+        "Over 45 away, or 35 from the outfield, everyone uses a long throwing animation that "
+        "takes about half a second.",
+        "Good chemistry (90 or more, with the receiver already on the base) and a flick each "
+        "make the throw one step faster.",
+        "The receiver's height sets how high the ball is aimed. Where the ball leaves the hand "
+        "is estimated.",
+    ]
+    if from_base < 6:
+        out["notes"].append(
+            "From under 6 away it's a slow, high toss. No recorded throw was a toss, so its "
+            "height here is the least certain."
+        )
+    if flick == "hand":
+        out["notes"].append(
+            "Flicked with the ball already in hand, the game aims as if gravity were weaker, so "
+            "the throw comes in low and can bounce."
+        )
+    if chemistry == "bad":
+        out["notes"].append(
+            "Under 20 chemistry, one throw in five goes wide, 5.6 to 8.4 degrees to either "
+            "side. This shows one in the middle of that."
+        )
 
 
 # ------------------------------------------------------------------ entry points
@@ -927,6 +1158,7 @@ _SCENES: dict[str, Callable[[dict[str, Any], dict[str, Any]], None]] = {
     "dive": _dive_scene,
     "wall": _wall_scene,
     "hit": _hit_scene,
+    "throw": _throw_scene,
 }
 
 
@@ -966,8 +1198,19 @@ def roster() -> list[dict[str, Any]]:
             if Ability.CLAMBER in a.abilities
             else ""
         )
+        first = BASE_LOCATIONS[1]
+        short = FIELDER_START_LOCATIONS[Position.SHORTSTOP]
+        hand = (short[0], a.catch_height * _HAND, short[2])
+        thrown = throw_path(
+            Stadium.MARIO_STADIUM,
+            throw_flight(character, Character.MARIO, hand, first),
+            hand,
+            first,
+        )
         rows.append(
             {
+                "throw_speed": a.throw_speed,
+                "to_first": throw_release(character, hand, first).frames + thrown.frames,
                 "id": character.id,
                 "name": character.label,
                 "speed": jogging,

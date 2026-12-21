@@ -16,13 +16,14 @@ const DIVE_TILT_FRAMES = 14;   // the body tips over this long before the ball g
 const HIT_SECTIONS = ['Matchup', 'Swing', 'Pitch & contact position', 'RNG & overrides'];
 const POSITIONS = [[0, 'P'], [1, 'C'], [2, '1B'], [3, '2B'], [4, '3B'], [5, 'SS'], [6, 'LF'], [7, 'CF'], [8, 'RF']];
 
-const MOVES = [['jump', 'Jump'], ['wall', 'Wall jump'], ['dive', 'Dive'], ['hit', 'Catch a hit']];
+const MOVES = [['jump', 'Jump'], ['wall', 'Wall jump'], ['dive', 'Dive'], ['throw', 'Throw'], ['hit', 'Catch a hit']];
 const state = {
   move: 'jump', stadium: null, measure: 'press', pace: 'jogging', position: 7,
   characters: [{ id: 0, starred: false }, { id: 1, starred: false }, { id: 2, starred: false }],
   ball_type: 'fly', aim: 'limit', dive_frames: 35, liner_height: 1, distance: 6,
   wall_distance: 4, approach: 0, wall_frames: 35, wall_angle: 0, ball_height: 6,
   frames_jump: 90, frames_dive: 110, frames_wall: 230,
+  throw_from: 5, base: 1, by: 'throw', flick: 'none', chemistry: 'none', runner: 'yes', receiver: 0,
   hit_position: 'auto', hit: { hit_type: 1, charge_up: 1 },
 };
 const show = { zone: true, rings: true, trails: true };
@@ -76,6 +77,13 @@ const OPTIONS = [
   { key: 'pace', label: 'When A is pressed, the fielder is', moves: ['jump', 'dive'], when: PRESS, options: [['standing', 'Standing'], ['jogging', 'Jogging'], ['sprinting', 'Sprinting']] },
   { key: 'position', label: 'Position', moves: ['jump', 'dive', 'wall'], when: CONTACT, options: POSITIONS },
   { key: 'hit_position', label: 'Fielder', moves: ['hit'], options: [['auto', 'Best placed'], ...POSITIONS] },
+  { key: 'by', label: 'Get the ball there by', moves: ['throw'], options: [['throw', 'Throwing it'], ['carry', 'Running it in']] },
+  { key: 'throw_from', send: 'position', label: 'From', moves: ['throw'], options: POSITIONS },
+  { key: 'base', label: 'To', moves: ['throw'], options: [[1, 'First'], [2, 'Second'], [3, 'Third'], [0, 'Home']] },
+  { key: 'flick', label: 'Flick the stick to the base', moves: ['throw'], when: s => s.by === 'throw', options: [['none', 'No'], ['early', 'Before the catch'], ['hand', 'Ball in hand']] },
+  { key: 'chemistry', label: 'Chemistry with the receiver', moves: ['throw'], when: s => s.by === 'throw', options: [['none', 'Neutral'], ['good', 'Good'], ['bad', 'Bad, goes wide']] },
+  { key: 'runner', label: 'A runner to throw out', moves: ['throw'], when: s => s.by === 'throw', options: [['yes', 'Yes'], ['no', 'No']] },
+  { key: 'receiver', label: 'Receiver', moves: ['throw'], when: s => s.by === 'throw', character: true },
   { key: 'aim', label: 'Where the ball goes', moves: ['dive'], options: [['limit', "Each fielder's limit"], ['fixed', 'Same distance']] },
   { key: 'aim', label: 'Ball height', moves: ['wall'], options: [['limit', "Each fielder's limit"], ['fixed', 'Same height']] },
   { key: 'distance', label: 'Ball distance from the fielder', moves: ['dive'], when: s => s.aim === 'fixed', range: [0.5, 25, 0.1] },
@@ -106,7 +114,12 @@ function buildOptions() {
   box.append(el('div', { className: 'row' }, el('label', { htmlFor: 'stadium', textContent: 'Stadium' }), park));
   for (const o of active()) {
     const row = el('div', { className: 'row' });
-    if (o.options) {
+    if (o.character) {
+      const pick = el('select', { id: `o-${o.key}` });
+      for (const ch of characters) pick.append(el('option', { value: ch.id, textContent: ch.name, selected: ch.id === state[o.key] }));
+      pick.addEventListener('change', () => { state[o.key] = Number(pick.value); request(); });
+      row.append(el('label', { htmlFor: pick.id, textContent: o.label }), pick);
+    } else if (o.options) {
       row.append(el('div', { className: 'label', textContent: o.label }),
         segmented(o.options, state[o.key], v => { state[o.key] = v; rebuild(); }, o.label));
     } else {
@@ -333,14 +346,14 @@ function buildStage() {
       top.position.set(...a.ball_mark);
       root.add(top);
     }
-    const result = a.caught === null ? null : label(a.caught ? 'Caught' : a.verdict, 'small', color);
+    const result = a.caught === null ? null : label(a.caught && state.move !== 'throw' ? 'Caught' : a.verdict, 'small', color);
     if (result) { result.visible = false; root.add(result); }
 
     drawn.push({ a, figure, tilt, zone, rings, trails, pathDots, ballDots, ball, shadow, arm, result, heading: 0 });
   });
   applyShow();
   $('scrub').max = Math.max(sceneData.frames - 1, 0);
-  const setup = [state.move, state.measure, state.stadium, state.position, state.wall_angle, state.characters.length, state.ball_type,
+  const setup = [state.move, state.measure, state.stadium, state.position, state.wall_angle, state.characters.length, state.ball_type, state.throw_from, state.base, state.by,
     state.move === 'hit' ? JSON.stringify([state.hit, state.hit_position]) : ''].join();
   if (setup !== framedFor) { framedFor = setup; frame = 0; frameView('close'); }
   if (frame >= sceneData.frames) frame = 0;
@@ -376,7 +389,7 @@ function pose() {
     const at = a.path[n];
     d.figure.position.set(...at);
     d.zone.position.set(...at);
-    const facing = headingAt(a.path, a.pose === 'wall' && a.press !== null ? Math.min(n, a.press + 15) : n);
+    const facing = a.facing ? Math.atan2(...a.facing) : headingAt(a.path, a.pose === 'wall' && a.press !== null ? Math.min(n, a.press + 15) : n);
     d.tilt.rotation.y = facing;
     const end = a.pose === 'dive' ? a.path.length - 1 : null;
     const lean = end === null ? 0 : Math.max(0, Math.min(1, 1 - (end - n) / DIVE_TILT_FRAMES));
@@ -425,7 +438,7 @@ function frameView(view) {
       box.expandByPoint(new THREE.Vector3(-r.center[0] - r.radius, 0, r.center[2] - r.radius));
       box.expandByPoint(new THREE.Vector3(-r.center[0] + r.radius, 0, r.center[2] + r.radius));
     }
-    if (state.move === 'jump' ? view === 'field' : true) for (const p of a.ball.filter(Boolean).slice(state.move === 'hit' && view === 'field' ? 0 : state.move === 'hit' ? -12 : -25)) box.expandByPoint(new THREE.Vector3(-p[0], p[1], p[2]));
+    if (state.move === 'jump' ? view === 'field' : true) for (const p of a.ball.filter(Boolean).slice(state.move === 'throw' || (state.move === 'hit' && view === 'field') ? 0 : state.move === 'hit' ? -12 : -25)) box.expandByPoint(new THREE.Vector3(-p[0], p[1], p[2]));
   }
   if (box.isEmpty()) return;
   const center = box.getCenter(new THREE.Vector3());
@@ -448,6 +461,16 @@ function frameView(view) {
   renderer.controls.target.copy(center);
   renderer.camera.position.copy(center).addScaledVector(from, need / Math.tan(fov) + 2);
   renderer.controls.update();
+  if (state.move !== 'throw') return;
+  // A throw's two ends both matter: back off until they're clear of the edges and the player.
+  const ends = [box.min.x, box.max.x].flatMap(x => [box.min.z, box.max.z].map(z => new THREE.Vector3(x, 0, z)));
+  for (let i = 0; i < 25; i++) {
+    renderer.camera.updateMatrixWorld();
+    const seen = ends.map(p => p.clone().project(renderer.camera));
+    if (seen.every(p => p.z < 1 && Math.abs(p.x) < 0.9 && p.y < 0.85 && p.y > -0.72)) break;
+    renderer.camera.position.sub(center).multiplyScalar(1.08).add(center);
+    renderer.controls.update();
+  }
 }
 
 // ------------------------------------------------------------ cards, banner, chart
@@ -533,7 +556,7 @@ function buildChart() {
     const v = Math.round(x0 + (ev.clientX - r.left - L) / (W - L - R) * (x1 - x0));
     if (v < x0 || v > x1) { cross.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; return; }
     cross.setAttribute('x1', X(v)); cross.setAttribute('x2', X(v)); cross.setAttribute('visibility', 'visible');
-    tip.replaceChildren(el('div', { textContent: `Frame ${v}` }), ...series.map(s => {
+    tip.replaceChildren(el('div', { textContent: `${c.x}: ${v}` }), ...series.map(s => {
       const near = s.points.reduce((a, b) => (Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a));
       const has = Math.abs(near[0] - v) <= 2;
       return el('div', {}, el('span', { className: 'dot', style: { background: COLORS[s.i], width: '8px', height: '8px' } }), ` ${s.name}: ${has ? near[1].toFixed(2) : 'none'}`);
@@ -550,6 +573,7 @@ function buildChart() {
 const COLUMNS = [
   ['name', 'Character', 'text'], ['speed', 'Jog speed', 3], ['stand', 'Standing catch height', 2], ['jump', 'Jump catch height', 2],
   ['jump_radius', 'Jump catch radius', 2], ['wall', 'Wall ability', 'text'], ['wall_top', 'Wall jump catch height', 2],
+  ['throw_speed', 'Throw speed', 3], ['to_first', 'Short to first, frames', 0],
   ['dive_range', 'Dive range', 2], ['dive_35', 'Dive reach, 35 frames', 2], ['dive_best', 'Dive reach, earliest press', 2], ['abilities', 'Fielding abilities', 'text'],
 ];
 let sort = { key: 'dive_best', down: true };
