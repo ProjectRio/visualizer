@@ -258,6 +258,8 @@ export function createPlayStage(renderer, { colors = PLAY_COLORS } = {}) {
    * to fit: null for none, or where to slice it from (0 all, -25 the last 25
    * frames). `fit` backs off until both ends of the play are clear of the edges;
    * `straight` looks out from home plate whatever the play's direction.
+   * @param {string} [view]  one of PLAY_VIEWS
+   * @param {{ balls?: number | null, fit?: boolean, straight?: boolean }} [framing]
    */
   function frameView(view = 'close', { balls = -25, fit = false, straight = false } = {}) {
     const box = new THREE.Box3();
