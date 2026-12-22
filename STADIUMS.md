@@ -1,6 +1,8 @@
 # Stadium rendering
 
-RioVisualizer owns the park visuals. The executable and browser clients supply the camera, simulation clock and gameplay overlays. The checkout named `RioVisualizer-pyrio-1.0` uses the **v1.1.0** pyrio submodule.
+RioVisualizer owns the park visuals. The executable and browser clients supply the camera, simulation clock and gameplay overlays. The checkout named `RioVisualizer-pyrio-1.0` uses a PyRio submodule based on **v1.1.0** with the Wario Palace hazard updates.
+
+For the next park, follow the [Bowser Castle art direction and handoff](BOWSER_CASTLE.md).
 
 ## Preview
 
@@ -41,7 +43,19 @@ Use MSSB-Editor with the raised inlay and placement fixes. Its export places the
 
 The authored plan in `web/parks/wario-diamond.svg` uses field metres. The infield follows the outer fade of Group01 draws 1 and 2, including the home apron. Its edge uses the same distance calculation as DK Jungle. The raised mound uses the collision surface. `web/palaceScene.js` batches the masonry, plaster and trim separately and keeps the original faceted head. Section 3 draws 69–72 give the corner towers their hexagonal plan, open arches and 59.19 m finial height. The exterior closes the backs of the sets for island views. The home rugs run from −3.54 to 1.69 m along the field axis. The four dugout palms stand just inside the wall to clear the collision surface. The monument in `web/palaceBust.js` uses the original collision faces, a striped dome and procedural gold shading. Only the optional [reference viewer](tools/reference/README.md) needs the matching editor checkout. The doors and terrace use the existing stepped ground. A gold cup stands on the small statue plinth. The four braziers share a single animated draw, using the park clock and noise texture. Enable **Motion** in Studio to preview them. The dugout and architectural collision triangles still participate in raycasts.
 
-In Rio, `web/palace.js` uses the 4.5 m bite radius, seven chain links per Chomp and the hop parameters from PyRio. The jaw, chain drape, return hops and rotor motion are visual approximations. The sand column combines the silhouettes of sections 13 and 15. Its spin direction comes from the capture event and it slows over 150 frames after release, following `palaceNadoLogic` in `sta_c2.c`.
+The Chomps use three hand-built jaw poses. The awake and attack loops follow entry 23, sections 29–31, at half a key frame per simulation tick (`actor_util.c`). `web/chompMotion.js` follows the spring solver, attack and return in `sta_c2.c`. Seven links run between eight points with a pinned stake and rotating socket. The visible rings lengthen under tension to stay interlocked. The renderer caches the motion for replay and seeking. It lets the Chomp hop back and settle after the ball stops.
+
+The pinned PyRio 1.1 checkout drives the timing in `pyrio/src/pyrio/sim/_live_ball.py`. Pass the trajectory to `hazards.setEvents(events, defenders, points)` so both Chomps can look at the ball even on plays with no hazard events. Stalking, disengagement, launch and bite follow PyRio events. Older replays with only a lunge event launch directly. Use the updated submodule together with the visualizer to reproduce the new timing.
+
+- In `chompState1_awake` the Chomp turns on each live tick when the ball is at most 10 m high and within 60° of its **current** heading. There is no distance gate for turning. Range is then measured in 3D from 4.5 m above its feet. With an attack left, a ball within 12.5 m prompts an immediate lunge. Out to 21.25 m it starts hopping in place.
+- In `chompState3_longDistanceAttack_Stalk` it holds its aim until landing, every 22 ticks at 60 Hz. It re-aims without a cone test, lunges at a ball within 12.5 m horizontally and at most 10 m high, or disengages beyond 21.25 m. Otherwise it hops again. A launch after stalking starts with zero vertical speed. A direct launch starts at 0.3 m per tick. Both first move forward on the following tick.
+- The game can also attack a ball held by a fielder within the initial activation range, or on a stalking landing regardless of distance, subject to the height check. PyRio's live-ball flight has no fielder possession or knockout timeline. Each Chomp has one attack per play. Contact is sample zero and tracking begins with the first simulated tick. Collisions during the return are omitted. A tornado carrying a ball is distinct from a fielder holding it.
+
+At setup or a change of sides, each Chomp has a 30% chance of sleeping. Stat-file replays keep the state across contacts in the half-inning, including when seeking out of order. Standalone hits use the hazard seed or PyRio's explicit `chomp_sleep` pair (right, left). A sleeping Chomp ignores nearby balls until struck. When `fielder_paths` are supplied, the first eligible fielder within 12.5 m gives one 40% chance to wake per play. Stat files lack those paths. The exact sleep rolls are unknown.
+
+Entry 23/31 uses a slow jaw cycle of 200 ticks while sleeping and holds the open pose while waking. The closed eyelids and rising marks are procedural approximations of eye texture 3 and the three camera-facing actors in `fn_3_D1848`. A wake event removes the marks and starts the 0.5 m per tick hop. It lands after 27 ticks, even if the replay's last sample was earlier. To check this, replay the two hits in `tools/check-palace.mjs` with hazard seeds 17 and 28.
+
+The sand column in `web/palace.js` combines the silhouettes of sections 13 and 15. Its spin direction comes from the capture event and it slows over 150 frames after release, following `palaceNadoLogic` in `sta_c2.c`. Thirty ground puffs fade around a fixed six-metre circle.
 
 Run `node tools/check-palace.mjs` with Studio running to test both gates, both spin directions, Chomp lunges, returns and replay seeks using simulated hits.
 

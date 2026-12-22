@@ -11,7 +11,7 @@
 //
 //   const hz = buildHazards(json.Park, theme, { shadows });
 //   group.add(hz.group);
-//   hz.setEvents(path.events);        // what the ball did, from the sim
+//   hz.setEvents(path.events, defenders, path.points);        // what the ball did, from the sim
 //   hz.update(nowMs, playFrame);      // every rendered frame; playFrame is the
 //                                     // shot's frame (60 fps) or null
 //
@@ -1292,7 +1292,7 @@ export function buildHazards(park, theme, { shadows = false, glowTexture = null,
     group, glow, pulsing,
     animated: [...actors.values()].some((a) => a.idle),
     /** Hand over a path's sim events; each hazard keeps the ones that name it. */
-    setEvents(events, defenders = null) {
+    setEvents(events, defenders = null, points = null) {
       fielders = defenders;
       hasEvents = false;
       for (const actor of actors.values()) { actor.events = []; actor.reset?.(); }
@@ -1300,13 +1300,19 @@ export function buildHazards(park, theme, { shadows = false, glowTexture = null,
         const actor = e.hazard && actors.get(e.hazard);
         if (actor) { actor.events.push(e); hasEvents = true; }
       }
+      // Some actors finish their return after the last ball sample.
+      let lastFrame = 0;
+      for (const actor of actors.values()) {
+        if (actor.prepare) lastFrame = Math.max(lastFrame, actor.prepare(actor.events, points));
+      }
+      return lastFrame;
     },
     /** Advance to wall-clock `nowMs`; `playFrame` is the running shot's frame, or null. */
     update(nowMs, playFrame = null) {
       const t = nowMs / 1000;
       for (const actor of actors.values()) {
         actor.idle?.(t, playFrame, fielders);
-        if (playFrame != null && actor.events.length) actor.play?.(playFrame, actor.events);
+        if (playFrame != null && (actor.events.length || actor.prepare)) actor.play?.(playFrame, actor.events);
       }
     },
     get hasEvents() { return hasEvents; },

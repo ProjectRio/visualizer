@@ -1,6 +1,7 @@
 // Wario Palace props. Local +X is the direction of the Chomp's bite.
 // Positions, collision sizes, headings and event timing come from the park sheet.
 import * as T from 'three';
+import { chompMotion } from './chompMotion.js';
 import { batch } from './batch.js';
 
 const rad = T.MathUtils.degToRad;
@@ -15,61 +16,248 @@ function shade(radius) {
   return shadow;
 }
 
-// Entry 23 sections 2 and 4 put the eyes on the sides and wrap a single
-// interlocking row of teeth around the front hemisphere. Draw in local
-// coordinates so neither the face nor the jaw needs a separate decal mesh.
-function enamel(radius, opening) {
-  const material = new T.MeshBasicMaterial({ color: '#121723' });
+// Entry 23, sections 29–31. The game interpolates closed, part-open and
+// open shapes. The lips rotate much farther than the crown. Use the same
+// three poses for the shell, mouth lining and interlocking solid teeth.
+function chompHead(radius) {
+  const poses = [[], [], []],
+    colors = [],
+    index = [],
+    bevel = [];
+  const shell = new T.Color(0),
+    lip = new T.Color('#202333'),
+    gum = new T.Color('#8a2021'),
+    throat = new T.Color('#350e19'),
+    ivory = new T.Color('#fffaf0'),
+    edge = new T.Color('#b7b4bf');
+  const latitudes = [-90, -75, -60, -45, -23, 0, 23, 45, 60, 75, 90];
+  const slices = latitudes.flatMap((a, i) => (i === 10 ? [a] : [a, (a + latitudes[i + 1]) / 2]));
+  function vertex(lat, angles, depth, color) {
+    const id = colors.length / 3;
+    color.toArray(colors, colors.length);
+    bevel.push(1);
+    const r = radius * depth * Math.cos(rad(lat)),
+      z = radius * depth * Math.sin(rad(lat));
+    angles.forEach((a, k) => poses[k].push(r * Math.cos(rad(a)), r * Math.sin(rad(a)), z));
+    return id;
+  }
+  function join(a, b) {
+    for (let i = 1; i < a.length; i++) index.push(a[i - 1], b[i - 1], a[i], a[i], b[i - 1], b[i]);
+  }
+  for (const sign of [-1, 1]) {
+    const angles = (a, b, c) => [sign * a, sign * b, sign * c];
+    const rim = angles(18, 42, 53);
+    let prev;
+    for (const [a, b, c] of [
+      [180, 180, 180],
+      [165, 165, 165],
+      [150, 150, 150],
+      [135, 135, 135],
+      [120, 120, 120],
+      [105, 105, 105],
+      [90, 91.5, 92],
+      [68, 75, 78.5],
+      [44, 59, 66],
+      [18, 42, 53],
+    ]) {
+      const row = slices.map((lat) => vertex(lat, angles(a, b, c), 1, shell));
+      if (prev) join(prev, row);
+      prev = row;
+    }
+    // Keep the side hinges sealed. Each lip rolls inward to meet the
+    // recessed red lining, leaving a real gap between the rows of teeth.
+    const strip = (a, depth, color) => slices.map((lat) => vertex(lat, a, depth, color));
+    const lips = strip(rim, 1, lip),
+      inset = strip(rim, 0.94, lip);
+    join(lips, inset);
+    const root = strip(rim, 0.94, gum),
+      inside = strip(rim, 0.46, throat);
+    join(root, inside);
+    join(inside, strip([0, 0, 0], 0.46, throat));
+    const tip = angles(-17.6, 6.4, 17.4);
+    for (let j = sign > 0 ? 2 : 1; j < latitudes.length - 1; j += 2) {
+      const left = latitudes[j - 1],
+        right = latitudes[j + 1],
+        mid = latitudes[j];
+      const base = [left, (left + right) / 2, right];
+      const front = base.map((lat) => vertex(lat, rim, 0.963, ivory));
+      const back = base.map((lat) => vertex(lat, rim, 0.891, edge));
+      const point = vertex(mid, tip, 0.932, ivory),
+        inner = vertex(mid, tip, 0.89, edge);
+      bevel[front[0]] = bevel[front[2]] = bevel[point] = 0;
+      for (let k = 1; k < 3; k++) {
+        index.push(front[k - 1], front[k], point, back[k], back[k - 1], inner);
+      }
+      for (const k of [0, 2]) index.push(front[k], back[k], inner, front[k], inner, point);
+    }
+  }
+  // Short forged socket on the back of the shell (prop 23/2). Its
+  // centre follows the pinned end even while the head turns to retreat.
+  let previous;
+  for (const [x, r, tint] of [
+    [-3.96, 1.47, '#414251'],
+    [-4.42, 1.32, '#737585'],
+    [-5.07, 1.03, '#343440'],
+    [-5.07, 0.63, '#585967'],
+    [-4.38, 0.57, '#131320'],
+  ]) {
+    const ring = [];
+    for (let i = 0; i <= 10; i++) {
+      const a = (i * Math.PI) / 5;
+      ring.push(colors.length / 3);
+      for (const shape of poses) shape.push(x, r * Math.sin(a), r * Math.cos(a));
+      new T.Color(tint).multiplyScalar(0.73 + 0.32 * Math.sin(a)).toArray(colors, colors.length);
+      bevel.push(1);
+    }
+    if (previous) join(previous, ring);
+    previous = ring;
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute('bevel', new T.Float32BufferAttribute(bevel, 1));
+  geo.setAttribute('position', new T.Float32BufferAttribute(poses[0], 3));
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  geo.setIndex(index);
+  geo.morphAttributes.position = poses.slice(1).map((data) => new T.Float32BufferAttribute(data, 3));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  const material = new T.MeshBasicMaterial({ color: '#121723', vertexColors: true, side: T.DoubleSide });
+  const asleep = { value: false };
+  const eyeTurn = { value: new T.Vector2(1, 0) };
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.opening = opening;
+    shader.uniforms.eyeTurn = eyeTurn;
+    shader.uniforms.asleep = asleep;
     shader.vertexShader =
-      'varying vec3 enamelPos;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nenamelPos=normal;');
+      'attribute float bevel; varying float tooth; varying vec3 enamelPos;\n' +
+      shader.vertexShader.replace(
+        '#include <morphtarget_vertex>',
+        '#include <morphtarget_vertex>\nenamelPos=transformed; tooth=bevel;',
+      );
     shader.fragmentShader =
-      'varying vec3 enamelPos;\nuniform float opening;\n' +
+      'varying float tooth; varying vec3 enamelPos;\nuniform vec2 eyeTurn; uniform bool asleep;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
       vec3 p=normalize(enamelPos);
-      float a=abs(atan(p.z,p.x));
-      float aa=clamp(fwidth(p.y)*.64,.002,.09);
       vec3 ink=vec3(.002,.004,.009);
       vec3 shell=ink+vec3(.013,.022,.043)*smoothstep(-.04,.86,p.y);
       shell+=vec3(.056,.078,.113)*pow(max(0.,dot(p,normalize(vec3(.52,.81,.29)))),38.);
-      float taper=sqrt(max(0.,1.-pow(min(1.,a/1.59),2.)));
-      float halfMouth=.31*taper;
-      float y=p.y+.019;
-      float gap=opening*.166*taper;
-      float saw=(abs(fract(a*1.64+.5)-.5)*4.-1.)*halfMouth*.92;
-      float edge=abs(y)-halfMouth-gap;
-      vec3 ivory=mix(vec3(.54,.55,.65),vec3(1.14,1.12,1.06),smoothstep(0.,.15,abs(y-saw)-gap));
-      ivory*=.71+.29*smoothstep(.0,.075,-edge);
-      ivory=mix(vec3(.088,.105,.15),ivory,1.-smoothstep(-.025-aa,-.025+aa,edge));
-      ivory=mix(ivory,vec3(.052,.009,.014),1.-smoothstep(gap-aa,gap+aa,abs(y-saw)));
-      shell=mix(shell,ivory,(1.-smoothstep(-aa,aa,edge))*(1.-smoothstep(1.54,1.59,a)));
-      vec2 uv=vec2(a-1.286,asin(p.y)-.494);
+      shell+=vec3(.039,.058,.093)*pow(max(0.,dot(p,normalize(vec3(-.81,.56,.3)))),30.);
+      float width=clamp(fwidth(tooth),.01,.23);
+      float enamel=.24+.76*smoothstep(.035-width,.115+width,tooth);
+      p.xy=mat2(eyeTurn.x,-eyeTurn.y,eyeTurn.y,eyeTurn.x)*p.xy;
+      vec2 uv=vec2(abs(atan(p.z,p.x))-1.286,asin(clamp(p.y,-1.,1.))-.494);
       float eye=length(uv*vec2(.91,1.));
+      float aa=clamp(fwidth(eye)*.6,.002,.08);
       vec3 lens=mix(ink,vec3(1.16),smoothstep(.134-aa,.134+aa,eye));
       lens=mix(lens,vec3(1.2),1.-smoothstep(.038-aa,.038+aa,length(uv-vec2(-.044,.044))));
-      diffuseColor.rgb=mix(shell,lens,1.-smoothstep(.238-aa,.238+aa,eye));
+      if (asleep) {
+        // fn_3_D1AC4 swaps eye 2 for eye 3, a dark crescent on white.
+        float x=uv.x/.184;
+        float lid=abs(uv.y+.046-.073*x*x)-.041*max(0.,1.-x*x);
+        lens=mix(ink,vec3(1.16),smoothstep(-aa,aa,max(lid,abs(uv.x)-.184)));
+      }
+      diffuseColor.rgb=vColor.r>0. ? vColor.rgb*enamel : mix(shell,lens,1.-smoothstep(.238-aa,.238+aa,eye));
     `,
       );
   };
-  return new T.Mesh(new T.SphereGeometry(radius, 28, 18), material);
+  const head = new T.Mesh(geo, material);
+  // actor_util.c advances the looping tracks by half a key frame per tick.
+  // Awake keys 0,3,5,10 and attack keys 0,2,4,6 address poses 0,1,2,0.
+  function jaw(tick, { attacking, asleep: sleeping, waking } = {}) {
+    asleep.value = !!sleeping;
+    // Entry 23/31 tracks 2 and 3. The sleeping lips move between
+    // 35.5 and 42 degrees over 100 keys. Waking holds pose 2.
+    if (sleeping || waking) {
+      const breath = 1 - Math.abs((tick % 200) / 100 - 1);
+      const partial = sleeping ? (17.5 + 6.5 * breath) / 24 : 0;
+      head.morphTargetInfluences[0] = partial;
+      head.morphTargetInfluences[1] = waking ? 1 : 0;
+      const angle = rad(waking ? 35 : 24 * partial);
+      eyeTurn.value.set(Math.cos(angle), Math.sin(angle));
+      return;
+    }
+    const t = (tick * 0.5) % (attacking ? 6 : 10);
+    const mid = attacking ? 2 : 3,
+      full = attacking ? 4 : 5,
+      end = attacking ? 6 : 10;
+    const partial = t < mid ? t / mid : Math.max(0, (full - t) / (full - mid));
+    const wide = t < mid ? 0 : t < full ? (t - mid) / (full - mid) : (end - t) / (end - full);
+    head.morphTargetInfluences[0] = partial;
+    head.morphTargetInfluences[1] = wide;
+    const angle = rad(24 * partial + 35 * wide);
+    eyeTurn.value.set(Math.cos(angle), Math.sin(angle));
+  }
+  return { head, jaw };
+}
+
+// fn_3_D1848 and entry 23/7. Three camera-facing Zs, 30 ticks apart.
+// Preserve the rising, rocking motion with a legible outline at field scale.
+function sleepMarks() {
+  const geo = new T.InstancedBufferGeometry();
+  const plane = new T.PlaneGeometry(1, 1);
+  geo.setIndex(plane.index);
+  geo.setAttribute('position', plane.attributes.position);
+  geo.instanceCount = 3;
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: { frame: { value: 0 } },
+    vertexShader: `
+      uniform float frame;
+      varying vec2 p;
+      void main() {
+        float age = frame - 30. * float(gl_InstanceID);
+        float t = mod(age, 190.) / 100.;
+        if (age < 0. || t >= 1.) { gl_Position = vec4(2.,2.,2.,1.); return; }
+        float tilt = .26 * sin(t * 6.283185);
+        float c = cos(tilt), s = sin(tilt);
+        vec4 centre = modelViewMatrix * vec4(0., 0., 0., 1.);
+        vec2 scale = vec2(.88, 1.) * (.55 + 1.3 * smoothstep(0.,1.,t));
+        p = position.xy * 2.;
+        centre.xy += vec2(.42 * sin(t * 6.283185), 7.5 * t) +
+                     mat2(c,s,-s,c) * (position.xy * scale);
+        gl_Position = projectionMatrix * centre;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 p;
+      float stroke(vec2 a, vec2 b) {
+        vec2 u = b - a;
+        return length(p - a - u * clamp(dot(p-a,u)/dot(u,u),0.,1.));
+      }
+      void main() {
+        vec2 a=vec2(-.52,.62), b=vec2(.52,.62);
+        float d=min(stroke(-b,b),min(stroke(a,b),stroke(-a,-b)));
+        float aa=clamp(fwidth(d)*.55,.01,.2);
+        vec3 color=mix(vec3(1.2),vec3(.016,.024,.061),smoothstep(.14-aa,.14+aa,d));
+        gl_FragColor=vec4(color,1.-smoothstep(.245-aa,.245+aa,d));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  mat.forceSinglePass = true;
+  geo.boundingSphere = new T.Sphere(new T.Vector3(), 10);
+  const marks = new T.Mesh(geo, mat);
+  marks.name = 'chomp-sleep';
+  marks.visible = false;
+  return marks;
 }
 
 export function buildChomp(spec) {
   const g = new T.Group();
   g.name = spec.id;
-  const { bite, lunge, stake, pos } = spec;
-  const opening = { value: 0 };
-  const head = enamel(bite.radius, opening);
+  const { bite, stake, pos } = spec;
+  const { head, jaw } = chompHead(bite.radius);
   head.name = 'palace-chomp';
+  head.userData.radius = bite.radius;
   const shadow = shade(bite.radius * 0.96);
   const iron = new T.MeshStandardMaterial({ color: '#555363', roughness: 0.42, metalness: 0.24 });
   // Seven links per pen, as in sta_c2. Share geometry and upload only
   // their transforms. The last links drape behind the head at rest.
-  const links = new T.InstancedMesh(new T.TorusGeometry(0.47, 0.145, 6, 12).scale(1.99, 1, 1), iron, 7);
+  const links = new T.InstancedMesh(new T.TorusGeometry(0.46, 0.148, 6, 12).scale(2.08, 1, 1), iron, 7);
+  links.name = 'palace-chain';
   links.frustumCulled = false;
   // Entry 14 Group01, primitives 109 and 117. The metal eye and
   // timber jamb flank the opening, separate from the chain anchor.
@@ -85,98 +273,99 @@ export function buildChomp(spec) {
   fixture.put(new T.CylinderGeometry(0.68, 0.48, 6, 9), '#ce9551', side * 53.39, 3, 32.53);
   const stakeMesh = fixture.finish('palace-posts', false);
   g.add(head, shadow, links, stakeMesh);
-  const pivot = new T.Object3D();
-  const rest = rad(spec.yaw);
-  let atRest = false;
-  function pose(x, y, z, yaw, open) {
-    atRest = false;
-    head.position.set(x, y + bite.centerY, z);
-    head.rotation.y = yaw;
-    opening.value = open;
-    shadow.position.set(x, 0.055, z);
-    shadow.scale.setScalar(1 - 0.08 * y);
-    const dx = x - stake[0],
-      dz = z - stake[2];
-    const heading = Math.atan2(-dz, dx);
-    const length = Math.max(0.01, Math.hypot(dx, dz) - bite.radius + 0.4);
-    const sag = Math.max(0.4, 3.8 - length * 0.29);
-    for (let i = 0; i < 7; i++) {
-      const u = (i + 0.5) / 7;
-      const h = 1.6 + (head.position.y - 1.6) * u - 4 * sag * u * (1 - u);
-      const height = Math.max(0.62, h);
-      const pitch = h <= 0.62 ? 0 : Math.atan2(head.position.y - 1.6 - 4 * sag * (1 - 2 * u), length);
-      pivot.position.set(
-        stake[0] + length * u * Math.cos(heading),
-        height,
-        stake[2] - length * u * Math.sin(heading),
+  const motion = chompMotion(spec);
+  const marks = sleepMarks();
+  marks.position.set(pos[0] + bite.radius * Math.cos(motion.home.yaw), 9, pos[2]);
+  g.add(marks);
+  const pivot = new T.Object3D(),
+    a = new T.Vector3(),
+    b = new T.Vector3();
+  const dust = shade(1);
+  dust.name = 'chomp-landing';
+  dust.material.color.set('#ffd998');
+  dust.material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec2 sand;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nsand=position.xy;');
+    shader.fragmentShader =
+      'varying vec2 sand;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      float r=length(sand);
+      float a=atan(sand.y,sand.x);
+      float puffs=sin(9.*a+.8*sin(4.*a));
+      diffuseColor.a*=(1.-smoothstep(.01,.22,abs(r-.76+.055*puffs)))*(.69+.31*puffs);
+    `,
       );
-      pivot.rotation.set(((i % 2) * Math.PI) / 2, heading, pitch, 'YZX');
+  };
+  g.add(dust);
+  let current = null,
+    track = null;
+  function pose(p) {
+    if (current === p) return;
+    current = p;
+    head.position.copy(p.position);
+    head.rotation.y = p.yaw;
+    shadow.position.set(p.position.x, 0.055, p.position.z);
+    shadow.scale.setScalar(1 - 0.08 * (p.position.y - bite.centerY));
+    // maybePalaceCTRLRelated: orient each link between its two
+    // simulated anchors. Alternate the roll by a quarter turn.
+    for (let i = 0; i < 7; i++) {
+      a.fromArray(p.links, i * 3);
+      b.fromArray(p.links, (i + 1) * 3);
+      pivot.position.lerpVectors(a, b, 0.5);
+      b.sub(a);
+      // Keep the rings interlocked under tension. The rear socket flips
+      // across the head in one tick, so cap the visual stretch there.
+      pivot.scale.x = T.MathUtils.clamp((b.length() + 0.42) / 2.53, 1, 1.6);
+      pivot.rotation.set(
+        i % 2 ? 0 : Math.PI / 2,
+        Math.atan2(-b.z, b.x),
+        Math.atan2(b.y, Math.hypot(b.x, b.z)),
+        'YZX',
+      );
       pivot.updateMatrix();
       links.setMatrixAt(i, pivot.matrix);
     }
     links.instanceMatrix.needsUpdate = true;
   }
-  // Reconstruct from the event on each seek. The outbound hops match
-  // pyrio's _Chomp. After contact or a taut chain the game hops home.
-  function play(frame, events) {
-    const attack = events.find((e) => e.result === 'lunge');
-    if (!attack || frame < attack.frame) return reset();
-    // A body collision can deflect the ball before the bite sphere fires.
-    const hit = events.find(
-      (e) => (e.result === 'bite' || e.surface === 'chain chomp') && e.frame >= attack.frame,
-    );
-    const angle = Math.atan2(attack.pos[2] - pos[2], attack.pos[0] - pos[0]);
-    const ux = Math.cos(angle),
-      uz = Math.sin(angle);
-    const age = Math.floor(frame - attack.frame);
-    let x = pos[0],
-      y = 0,
-      z = pos[2],
-      vy = lunge.hopVy;
-    let out = 0,
-      back = 0;
-    while (out < age && (!hit || attack.frame + out < hit.frame)) {
-      const nx = x + ux * lunge.speed,
-        nz = z + uz * lunge.speed;
-      if (Math.hypot(nx - stake[0], nz - stake[2]) > lunge.maxChain) break;
-      x = nx;
-      z = nz;
-      out++;
-      y = Math.max(0, y + vy);
-      vy -= lunge.gravity;
-      if (y <= 0 && vy < 0) vy = 0.2;
-    }
-    let distance = out * lunge.speed;
-    if (age > out) {
-      vy = 0.2;
-      for (; back < age - out; back++) {
-        distance = Math.max(0, distance - 0.15);
-        y = Math.max(0, y + vy);
-        vy -= lunge.gravity;
-        if (y === 0 && vy < 0) {
-          if (distance === 0) return reset();
-          vy = 0.2;
-        }
-      }
-    }
-    const yaw =
-      -angle +
-      (back ? Math.atan2(Math.sin(rest + angle), Math.cos(rest + angle)) * Math.min(1, back / 10) : 0);
-    const open =
-      Math.min(1, age / 5, hit ? Math.max(0, (hit.frame - frame) / 3) : 1) * Math.max(0, 1 - back / 4);
-    pose(pos[0] + ux * distance, y, pos[2] + uz * distance, yaw, open);
+  function reset() {
+    pose(motion.home);
+    jaw(0);
+    marks.visible = false;
+    dust.visible = false;
+    track = null;
   }
-  const reset = () => {
-    if (atRest) return;
-    pose(...pos, rest, 0);
-    atRest = true;
-  };
+  function prepare(events, points) {
+    track = motion.track(events, points);
+    return track ? track.start + track.frames.length - 1 : 0;
+  }
+  function idle(t, frame) {
+    if (frame != null && track && frame >= track.start) return;
+    pose(motion.home);
+    jaw(frame ?? t * 60);
+    marks.visible = false;
+    dust.visible = false;
+  }
+  function play(frame) {
+    if (!track || frame < track.start) return;
+    const { frames, start } = track;
+    const p = frames[Math.min(Math.floor(frame - start), frames.length - 1)];
+    pose(p);
+    jaw(frame - p.cycle, p);
+    marks.visible = !!p.asleep;
+    if (marks.visible) marks.material.uniforms.frame.value = frame;
+    const age = p.landed ? frame - p.landed.frame : Infinity;
+    dust.visible = age < 12;
+    if (dust.visible) {
+      dust.position.set(p.landed.x, 0.07, p.landed.z);
+      dust.scale.setScalar(2.4 + 0.24 * age);
+      dust.material.opacity = 0.56 * (1 - age / 12);
+    }
+  }
   reset();
-  // Playback may switch directly back to the live, event-free view.
-  const idle = (_, frame) => {
-    if (frame == null) reset();
-  };
-  return { object: g, idle, reset, play };
+  return { object: g, reset, prepare, idle, play };
 }
 
 // Flat silhouettes for the stepped wing tips, painted bands and crest.
@@ -282,13 +471,66 @@ function weatherVane() {
   return [bird.finish('palace-vane', false), rotor.finish('palace-rotor', false)];
 }
 
-// The two sand layers of props 23/13 and 23/15 share a 26.39 m
-// silhouette. Blend the streaks in a single transparent pass on capture.
+// sta_c2.c fn_3_CFD58: six staggered sets of five puffs. Their centres
+// stay on a 6 m circle. The ring controller's shrinking radius is a
+// translation offset, not a scale for the sand. Batch the 30 billboards
+// and derive their ages from the replay frame so seeking is repeatable.
+function groundDust() {
+  const geo = new T.InstancedBufferGeometry();
+  const quad = new T.PlaneGeometry(1, 1);
+  geo.setIndex(quad.index);
+  geo.setAttribute('position', quad.attributes.position);
+  geo.instanceCount = 30;
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: { frame: { value: 0 }, spin: { value: 1 }, opacity: { value: 0 } },
+    vertexShader: `
+      uniform float frame, spin;
+      varying vec2 corner;
+      varying float strength, height;
+      void main() {
+        float i = float(gl_InstanceID);
+        float row = floor(i / 5.);
+        float angle = radians(mod(i, 5.) * 72. - spin * row * 10.);
+        float age = mod(frame + 25. - row * 5., 30.);
+        vec3 centre = vec3(6. * cos(angle), .03 * age, 6. * sin(angle));
+        vec4 view = modelViewMatrix * vec4(centre, 1.);
+        vec2 offset = position.xy * (3. + .1 * age);
+        view.xy += offset;
+        height = centre.y + dot(offset, viewMatrix[1].xy);
+        gl_Position = projectionMatrix * view;
+        corner = position.xy * 2.;
+        strength = 1. - age / 30.;
+      }
+    `,
+    fragmentShader: `
+      uniform float opacity;
+      varying vec2 corner;
+      varying float strength, height;
+      void main() {
+        float puff = 1. - smoothstep(.02, 1., dot(corner, corner));
+        puff *= smoothstep(0., .45, height);
+        gl_FragColor = vec4(1., .69, .27, .41 * opacity * strength * puff);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  mat.forceSinglePass = true;
+  // The vertices are expanded in the shader, beyond the unit quad.
+  geo.boundingSphere = new T.Sphere(new T.Vector3(), 11);
+  const haze = new T.Mesh(geo, mat);
+  haze.name = 'palace-ground-dust';
+  return haze;
+}
+
+// Approximate the overlapping, offset sand layers of props 23/13
+// and 23/15 with a continuous envelope up to the weather vane.
 function sandColumn() {
   const profile = [
-    [2.8, 0],
-    [2.1, 1.5],
-    [2.8, 4.2],
+    [5.1, 0],
     [4.97, 7],
     [5.36, 10],
     [5.7, 15],
@@ -308,13 +550,15 @@ function sandColumn() {
   mat.forceSinglePass = true;
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader =
-      'varying vec2 dust;\n' +
+      'varying vec3 dust;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ndust=vec2(uv.x*6.2831853,position.y);',
+        `#include <begin_vertex>
+        vec3 eye = normalize(-(modelViewMatrix * vec4(position,1.)).xyz);
+        dust = vec3(uv.x * 6.2831853, position.y, dot(eye, normalMatrix * normal));`,
       );
     shader.fragmentShader =
-      'varying vec2 dust;\n' +
+      'varying vec3 dust;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
@@ -322,7 +566,8 @@ function sandColumn() {
       float sweep=sin(3.*a+1.27*h+.47*sin(a*2.-h*.45));
       float wisps=sin(5.*a+h*4.+sweep*2.);
       float grit=sin(13.*a+h*13.+wisps);
-      float fade=(1.-smoothstep(14.,26.39,h))*smoothstep(0.,1.3,h);
+      float fade=(1.-smoothstep(14.,26.39,h))*smoothstep(0.,.52,h);
+      fade*=smoothstep(.0,.45,abs(dust.z));
       float band=smoothstep(.7,1.,sweep);
       diffuseColor.rgb*=.86+.28*band+.16*wisps;
       diffuseColor.a*=fade*(.142+.18*band+.049*wisps+.026*grit);
@@ -342,9 +587,10 @@ export function buildTornado(spec) {
   g.position.set(x, 0, z);
   const [bird, rotor] = weatherVane();
   const dust = sandColumn(),
+    haze = groundDust(),
     shadow = shade(1.84);
   shadow.material.opacity = 0.16;
-  g.add(bird, rotor, dust, shadow);
+  g.add(bird, rotor, dust, haze, shadow);
   const rest = rad(x > 0 ? 210 : 150);
   // palaceNadoLogic advances the bob by .03 radians a frame. The
   // moving ball and the vane share the same direction during a hold.
@@ -353,7 +599,7 @@ export function buildTornado(spec) {
     bird.position.y = rotor.position.y = y + spec.bob * Math.sin((f % 210) * 0.03);
     rotor.rotation.y = f * 0.22;
     bird.rotation.y = rest;
-    dust.visible = false;
+    dust.visible = haze.visible = false;
   }
   function play(frame, events) {
     let angle = 0;
@@ -366,8 +612,11 @@ export function buildTornado(spec) {
       // Sum the game's linear 150-frame deceleration without advancing
       // state on the wall clock. Seeking to any frame gives the same yaw.
       angle += rad(spec.spin) * (cap.spin || 1) * (1 + held + coast - (coast * (coast + 1)) / 300);
-      dust.visible = coast < 150;
+      dust.visible = haze.visible = coast < 150;
       dust.material.opacity = 1 - coast / 150;
+      haze.material.uniforms.opacity.value = dust.material.opacity;
+      haze.material.uniforms.frame.value = elapsed;
+      haze.material.uniforms.spin.value = cap.spin || 1;
       dust.rotation.y = angle;
       bird.rotation.y = rest + angle;
     }

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import random
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -465,6 +465,25 @@ class LoadedGame:
     contacts: dict[int, ContactRecord]
     """Keyed by event number."""
 
+    _palace: dict[int, LiveBallResult] = field(default_factory=dict, compare=False, repr=False)
+
+    def play_out(self, record: ContactRecord) -> LiveBallResult:
+        # Chomps keep their sleep state until the side changes. Walk the
+        # requested half in order even when the user picks a later hit first.
+        if self.game.stadium is not Stadium.WARIO_PALACE or not hasattr(LiveBallResult, "chomp_sleep"):
+            return record.play_out()
+        sleep = None
+        for number, contact in self.contacts.items():
+            if contact.inning != record.inning or contact.batting_side != record.batting_side:
+                continue
+            if number not in self._palace:
+                self._palace[number] = contact.play_out(chomp_sleep=sleep)
+            play = self._palace[number]
+            if number == record.event_number:
+                return play
+            sleep = play.chomp_sleep
+        raise KeyError(record.event_number)
+
 
 def parse_stat(stat_json: dict[str, Any]) -> LoadedGame:
     """Read a stat file (encoded or decoded, any client version)."""
@@ -552,10 +571,10 @@ def list_stat_events(
     return [_event_summary(c) for c in _matching(loaded, filters)]
 
 
-def _replay_path(record: ContactRecord, out: dict[str, Any], **extra: Any) -> dict[str, Any]:
+def _replay_path(loaded: LoadedGame, record: ContactRecord, out: dict[str, Any], **extra: Any) -> dict[str, Any]:
     path = _path(record.hit, vertical_range=None, **extra)
     try:
-        _apply_live_ball(path, record.play_out())
+        _apply_live_ball(path, loaded.play_out(record))
         if path["outcome"] != LiveBallOutcome.CAUGHT.value:
             path["hr"] = record.result is AtBatResult.HOME_RUN
     except Exception as e:  # noqa: BLE001 - one bad path mustn't sink the response
@@ -575,7 +594,7 @@ def simulate_stat_event(loaded: LoadedGame, event_num: int) -> dict[str, Any]:
     if record is None:
         out["errors"].append(f"event {event_num}: no contact the engine can replay")
         return out
-    out["paths"].append(_replay_path(record, out))
+    out["paths"].append(_replay_path(loaded, record, out))
     out["details"] = hit_details(record.hit)
     out["batter"] = _replay_batter(record)
     out["meta"] = _event_summary(record)
@@ -589,7 +608,7 @@ def simulate_stat_events(
     out = _empty_response(stadium=loaded.game.stadium.label, meta=None)
     matched = _matching(loaded, filters)
     for record in matched:
-        out["paths"].append(_replay_path(record, out, label=f"{record.batter} · {record.result}"))
+        out["paths"].append(_replay_path(loaded, record, out, label=f"{record.batter} · {record.result}"))
     # Pinned to one batter: draw a representative batter box.
     if (filters or {}).get("batter") and matched:
         out["batter"] = _replay_batter(matched[0])

@@ -49,7 +49,7 @@ try {
         // Keep both dark silhouettes at map scale. Fine teeth, chains
         // and the moving sand are below a pixel in the overview.
         const chomp = o.name === 'palace-chomp';
-        const geo = chomp ? new T.SphereGeometry(o.geometry.parameters.radius, 10, 6) : o.geometry,
+        const geo = chomp ? new T.SphereGeometry(o.userData.radius, 10, 6) : o.geometry,
           attr = geo.attributes;
         if (o.name === 'garden-trim') continue;
         const plan = o.parent.name === 'field-plan';

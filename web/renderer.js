@@ -694,7 +694,8 @@ export class HitRenderer {
     const whole = stream;                  // broadcast: whole feet, no decimals
     this._impacts = [];
     // the hazards act out the first path's events (single-shot replays)
-    if (this._hazards) this._hazards.setEvents(!spray && sim.paths.length ? sim.paths[0].events : null, sim.fielders);
+    const leadPath = !spray && sim.paths[0];
+    const hazardEnd = this._hazards?.setEvents(leadPath?.events, sim.fielders, leadPath?.points) ?? 0;
 
     sim.paths.forEach((path, idx) => {
       const color = PATH_COLORS[idx % PATH_COLORS.length];
@@ -818,8 +819,8 @@ export class HitRenderer {
       }
     });
 
-    // when the last trail effect ends (red fades, HR/star crawls), relative to play start
-    this._fxMs = this._flightMs;
+    // Allow a returning Chomp to land and its chain to settle after the ball stops.
+    this._fxMs = Math.max(this._flightMs, hazardEnd * 1000 / 60);
     for (const tr of this.trails) {
       this._fxMs = Math.max(this._fxMs,
         tr.doneAtMs + (tr.redAtMs != null ? RED_FADE_MS : 0),
