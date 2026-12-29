@@ -17,6 +17,7 @@
 
 import * as THREE from 'three';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import { parkAsset } from './assets.js';
 
 const LIFT = 0.02;          // metres above the ground the plan lies
 const CURVE_STEPS = 48;     // straight pieces per curve: a 9 m circle stays round
@@ -72,7 +73,7 @@ export function buildFieldPlan(plan, { tint = new THREE.Color('#ffffff'), shadow
     group.add(mesh);
   };
 
-  const url = new URL(`./parks/${plan.svg}`, import.meta.url).href;
+  const url = parkAsset(plan.svg);
   const ready = fetch(url)
     .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`${plan.svg}: ${response.status}`))))
     .then((text) => {

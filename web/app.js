@@ -59,6 +59,9 @@ let debounceTimer;
 async function simulate(params) {
   currentParams = params;
   jsonPre.textContent = JSON.stringify(params, null, 2);
+  // the same hit, handed to the fielding page to try to catch
+  document.getElementById('catchlink').href = '/fielding#' + encodeURIComponent(
+    JSON.stringify({ move: 'hit', stadium: stadiumSelect.value, hit: params }));
   await setCinematicPreview(params.cinematic_preview === true);
 
   const seq = ++simSeq;

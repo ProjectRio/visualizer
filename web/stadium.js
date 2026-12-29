@@ -9,6 +9,7 @@
 // the stills the next time render_stadiums.py runs.
 
 import * as THREE from 'three';
+import { parkAsset } from './assets.js';
 import { buildFieldPlan } from './fieldplan.js';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COLLISION_TYPE_KEYS } from './themes.js';
@@ -103,7 +104,7 @@ function loadPaint(paint) {
 function loadParkPicture(file) {
   let done;
   const ready = new Promise((resolve) => { done = resolve; });
-  const url = new URL(`./parks/${file}`, import.meta.url).href;
+  const url = parkAsset(file);
   const texture = new THREE.TextureLoader().load(url, done, undefined, done);
   texture.flipY = false;
   texture.colorSpace = THREE.SRGBColorSpace;
