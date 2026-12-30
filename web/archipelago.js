@@ -21,7 +21,9 @@ const SCALE = 46;
 // The jungle opens directly onto the island. Leave just enough separation
 // to keep the map below the pitch, also when baking down to the miniature.
 const defaultClearance = 0.52;
-const clearance = (name) => (name === 'DK Jungle' ? 0.08 : defaultClearance);
+// The lava is four metres below the floor and the miniature grows
+// vertically by up to 40%. Leave room for both above the island.
+const clearance = (name) => (name === 'Bowser Castle' ? 6.9 : name === 'DK Jungle' ? 0.08 : defaultClearance);
 
 // Build static scenery in one batch, one more per selectable park. Bake the
 // sunlight into vertex colors and the soft contact shadows into the SVG atlas.

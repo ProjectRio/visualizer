@@ -2,10 +2,12 @@
 // The field stays visible through the front of each architectural silhouette.
 export function landmarks({ block, cone, anchor }) {
   const ivory = '#fff2ca',
-    slate = '#414368',
-    ruby = '#b52c35';
+    slate = '#57505a',
+    ruby = '#ad4c32';
 
   anchor('Bowser Castle');
+  // Basalt foundation under the open channels and the gate.
+  cone(0, -0.045, 0, 1.86, 0.96, 0.068, '#514642', 16);
   // An open cutaway through the keep, with the actual indoor bowl below.
   const battlement = (x, z, w, h, yaw) => {
     block(x, h / 2, z, w, h, 0.4, slate, yaw);
@@ -13,7 +15,7 @@ export function landmarks({ block, cone, anchor }) {
     const n = Math.ceil(w / 0.52);
     for (let i = 0; i < n; i++) {
       const dx = w * ((i + 0.5) / n - 0.5);
-      block(x + Math.cos(yaw) * dx, h + 0.13, z - Math.sin(yaw) * dx, 0.32, 0.3, 0.42, '#656083', yaw);
+      block(x + Math.cos(yaw) * dx, h + 0.13, z - Math.sin(yaw) * dx, 0.32, 0.3, 0.42, '#837a79', yaw);
     }
   };
   battlement(0, -1.86, 4.3, 1.93, 0);
@@ -25,13 +27,13 @@ export function landmarks({ block, cone, anchor }) {
         h = z < 0 ? 2.27 : 1.02;
       cone(x, 0, z, 0.52, 1, h, slate, 8);
       cone(x, h - 0.22, z, 0.62, 1, 0.18, ruby, 8);
-      cone(x, h - 0.04, z, 0.6, 1, 0.21, '#514d6d', 8);
-      cone(x, h + 0.16, z, 0.48, 0, 0.6, '#282c47', 8);
+      cone(x, h - 0.04, z, 0.6, 1, 0.21, '#776865', 8);
+      cone(x, h + 0.16, z, 0.48, 0, 0.6, '#353341', 8);
       block(x, h - 0.52, z + 0.5, 0.16, 0.35, 0.08, '#ff983b');
     }
     for (let j = 1; j <= 3; j++) block(i * j * 0.51, 1.38, -1.63, 0.16, 0.54, 0.07, '#ff932f');
   }
-  block(0, 2.17, -1.88, 1.16, 1.22, 0.7, '#4c4058');
+  block(0, 2.17, -1.88, 1.16, 1.22, 0.7, '#564b50');
   for (const i of [-1, 1]) cone(i * 0.46, 2.7, -1.86, 0.24, 0, 0.64, ivory);
   block(0, 2.31, -1.5, 0.62, 0.62, 0.1, '#ffa51a', 0, 0.785);
 }

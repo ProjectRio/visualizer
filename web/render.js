@@ -11,7 +11,7 @@
 // x-flip) so anything can be pinned to the picture.
 //
 // Query: stadium=<name>  w=1400 h=1050  live=1 (keep animating, no output)
-//        paint=1 (reference only)  night=0 (the day theme)
+//        paint=1 (reference only)  night=0 (day) or night=1 (after dark)
 //        cx cy cz tx ty tz fov (camera overrides while tuning)  shadows=0
 
 import * as THREE from 'three';
@@ -21,7 +21,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HitRenderer } from './renderer.js';
 import { pulseGlow, RENDER_CAMERA } from './stadium.js';
-import { getRenderTheme, hasNight } from './themes.js';
+import { getRenderTheme, renderAtNight } from './themes.js';
 
 const params = new URLSearchParams(location.search);
 const num = (key, fallback) => (params.has(key) && Number.isFinite(Number(params.get(key))) ? Number(params.get(key)) : fallback);
@@ -33,14 +33,15 @@ async function main() {
   const height = num('h', RENDER_CAMERA.height);
   const live = params.get('live') === '1';
   const shadows = params.get('shadows') !== '0';
-  const theme = getRenderTheme(stadiumName);
+  const night = params.has('night') ? params.get('night') === '1' : renderAtNight(stadiumName);
+  const theme = getRenderTheme(stadiumName, night);
 
   const viewport = document.getElementById('viewport');
   viewport.style.width = `${width}px`;
   viewport.style.height = `${height}px`;
   const hr = new HitRenderer({
     viewport, labels: document.getElementById('labels'),
-    orbit: false, autoRender: false, shadows, night: hasNight(stadiumName) && params.get('night') !== '0',
+    orbit: false, autoRender: false, shadows, night,
     paint: params.get('paint') === '1',
   });
   hr.renderer.setPixelRatio(1);

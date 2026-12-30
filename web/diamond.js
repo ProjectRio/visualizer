@@ -90,6 +90,96 @@ export function wallDistanceAt(wp, az) {
   return wp.median;
 }
 
+// Visual bags have clipped corners, a tapered shoulder and a shallow
+// crown. Dimensions below are measured in metres in the park models.
+// Share the three identical bags without changing PyRio's throw targets.
+function baseBag(surface, jungleSurfaces) {
+  const castle = surface === 'castle',
+    wood = surface === 'jungle',
+    gold = surface === 'palace',
+    toy = surface === 'toy';
+  // Half-width, height, corner cut, relative brightness. The base of
+  // the bottom course overlaps the playing surface by a few millimetres.
+  const courses = castle
+    ? [
+        [0.515, -0.006, 0.092, 0.45],
+        [0.486, 0.11, 0.061, 0.66],
+        [0.414, 0.14, 0.017, 0.87],
+      ]
+    : wood
+      ? [
+          [0.485, -0.01, 0.012, 0.57],
+          [0.46, 0.09, 0.012, 0.75],
+          [0.415, 0.16, 0.022, 1],
+        ]
+      : toy
+        ? [
+            [0.916, -0.01, 0.13, 0.59],
+            [0.753, 0.044, 0.044, 0.94],
+          ]
+        : [
+            [0.52, -0.01, 0.096, 0.57],
+            [0.513, 0.052, 0.085, 0.78],
+            [0.479, 0.105, 0.065, 0.92],
+            [0.34, 0.155, 0.015, 1],
+          ];
+  const rgb = new THREE.Color(
+    castle
+      ? '#ece1c0'
+      : wood
+        ? '#ffa46e'
+        : gold
+          ? '#ffc442'
+          : surface === 'garden'
+            ? '#fff6dd'
+            : surface === 'meadow'
+              ? '#dedde1'
+              : '#fffaf3',
+  );
+  const positions = [],
+    colors = [],
+    faces = [];
+  function vertex(x, y, z, level) {
+    positions.push(x, y, z);
+    colors.push(level * rgb.r, level * rgb.g, level * rgb.b);
+  }
+  for (const [w, y, cut, level] of courses) {
+    const r = w - cut,
+      start = positions.length / 3;
+    for (const [x, z] of [
+      [w, r],
+      [w, -r],
+      [r, -w],
+      [-r, -w],
+      [-w, -r],
+      [-w, r],
+      [-r, w],
+      [r, w],
+    ])
+      vertex(x, y, z, level);
+    if (start)
+      for (let j = 0; j < 8; j++) {
+        const a = start + j,
+          b = start + ((j + 1) % 8);
+        faces.push(a - 8, b - 8, a, b - 8, b, a);
+      }
+  }
+  const apex = positions.length / 3;
+  vertex(0, castle ? 0.27 : wood ? 0.162 : toy ? 0.046 : 0.18, 0, 1.06);
+  for (let i = 0; i < 8; i++) faces.push(apex - 8 + i, apex - 8 + ((i + 1) % 8), apex);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(faces);
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  if (wood) jungleSurfaces?.shade(material, 'baseWood');
+  const shape = wood || castle ? geo.toNonIndexed() : geo;
+  shape.computeVertexNormals();
+  const bag = new THREE.Mesh(shape, material);
+  bag.name = 'base-bag';
+  return bag;
+}
+
 // Visible bases can differ slightly from the game's throwing targets.
 export function buildInfield(
   group,
@@ -107,9 +197,10 @@ export function buildInfield(
   // throw targets and the actual fair/foul test untouched.
   const meadow = theme.surface === 'meadow';
   const jungle = theme.surface === 'jungle';
+  const keep = theme.surface === 'castle' && json.Plan?.authored && !paint && !classic;
   const desert = theme.surface === 'palace';
   const measured =
-    (meadow || jungle || desert || theme.surface === 'island' || theme.surface === 'garden') &&
+    (keep || meadow || jungle || desert || theme.surface === 'island' || theme.surface === 'garden') &&
     json.Plan?.authored &&
     !paint &&
     !classic;
@@ -118,7 +209,7 @@ export function buildInfield(
   const moundZ = diamond?.mound[2] ?? MOUND_Z;
   const infield = theme.infield || {};
   const white = new THREE.MeshLambertMaterial({
-    color: measured && jungle ? 0xffac70 : measured && desert ? 0xffebbc : 0xf4f2ea,
+    color: measured && jungle ? 0xffac70 : measured && desert ? 0xffebbc : keep ? 0xe5d9b5 : 0xf4f2ea,
     side: THREE.DoubleSide,
   });
 
@@ -127,9 +218,10 @@ export function buildInfield(
   // mound: low dirt cone + rubber, centered on the pitching coordinate. A
   // painted park already shows its own mound (stone at Bowser Castle, the
   // sun emblem at Wario Palace), so there only the rubber is added.
+  const toy = theme.surface === 'toy' && !paint && !classic;
   const painted = paint && !!json?.Paint && theme.paint !== false;
   // The authored island plan colours the actual raised collision surface.
-  if (!painted && !measured) {
+  if (!painted && !measured && !toy) {
     const dirt = new THREE.MeshLambertMaterial({ color: infield.mound || 0xb98d5e });
     const mound = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.0, 0.42, 32), dirt);
     mound.castShadow = mound.receiveShadow = shadows;
@@ -137,10 +229,12 @@ export function buildInfield(
     group.add(mound);
   }
   const rubber = new THREE.Mesh(
-    measured ? new THREE.BoxGeometry(1.54, 0.05, 0.3) : new THREE.BoxGeometry(0.9, 0.06, 0.22),
+    measured || toy ? new THREE.BoxGeometry(1.54, 0.05, 0.3) : new THREE.BoxGeometry(0.9, 0.06, 0.22),
     white,
   );
-  if (measured) rubber.position.set(0, 0.246, 18.52);
+  if (keep) rubber.position.set(0, 0.447, 18.52);
+  else if (toy) rubber.position.set(0, 0.246, 18.52);
+  else if (measured) rubber.position.set(0, 0.246, 18.52);
   else rubber.position.set(0, painted ? 0.06 : 0.46, moundZ);
   group.add(rubber);
 
@@ -165,13 +259,22 @@ export function buildInfield(
               [0.1, 39],
               [-18.95, 19.4],
             ]);
-  for (const [x, z] of BASES) {
-    const base = new THREE.Mesh(
-      measured ? new THREE.BoxGeometry(0.96, 0.18, 0.96) : new THREE.BoxGeometry(1.15, 0.12, 1.15),
-      white,
-    );
+  const bag =
+    measured || toy
+      ? baseBag(theme.surface, jungleSurfaces)
+      : new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 1.15), white);
+  const level = keep ? 0.156 : toy || meadow ? 0.06 : jungle ? 0.013 : desert ? 0.014 : 0.04;
+  const anchors = toy
+    ? [
+        [1.815, 7.09],
+        [0, 8.91],
+        [-1.815, 7.09],
+      ]
+    : BASES;
+  for (const [x, z] of anchors) {
+    const base = bag.clone();
     base.rotation.y = Math.PI / 4;
-    base.position.set(x, measured ? 0.12 : 0.08, z);
+    base.position.set(x, measured || toy ? level : 0.08, z);
     group.add(base);
   }
 
@@ -213,7 +316,7 @@ export function buildInfield(
   const [homeX, , homeZ] = diamond?.bases[0] ?? [0.05, 0, 0.25];
   if (measured) {
     plate.scale.set(1, 1.18, 0.25);
-    plate.position.set(0, 0.026, 0.751);
+    plate.position.set(0, keep ? 0.196 : 0.026, keep ? 0.735 : 0.751);
   } else plate.position.set(homeX, 0.02, homeZ);
   group.add(plate);
 
@@ -254,7 +357,7 @@ export function buildInfield(
     fill.rotation.x = -Math.PI / 2;
     fill.position.y = 0.03;
     g.add(fill);
-    if (measured) g.position.set(gx, 0, 0.003);
+    if (measured) g.position.set(gx, keep ? 0.19 : 0, 0.003);
     else g.position.set(homeX + gx, 0, homeZ + 0.05);
     g.userData = { fillMat, outlineMat, restOpacity: outlineMat.opacity };
     group.add(g);

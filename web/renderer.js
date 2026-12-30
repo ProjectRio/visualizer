@@ -1450,7 +1450,9 @@ export class HitRenderer {
         // Hold the river patrol with the last replay frame. A redraw after
         // a long pause must not step through the entire idle interval.
         const time = this.currentStadiumName === 'DK Jungle' ? Math.min(elapsed, this._flightMs) : elapsed;
-        this._hazards.update(now, this.lastSim ? time * 60 / 1000 : null);
+        const live = this.lastSim && (this.currentStadiumName !== 'Bowser Castle' ||
+          (!this.lastOpts.spray && elapsed < this._fxMs));
+        this._hazards.update(now, live ? time * 60 / 1000 : null);
       }
       // Match the 60 Hz camera smoothing at 30 Hz. Exclude idle time.
       this._frameScale = Math.min(3, Math.max(0, now - Math.max(this._lastFrame, this._playStart)) * .06);
@@ -1478,8 +1480,9 @@ export class HitRenderer {
     // hazard pulse in stream view (only when there are emissive materials)
     if (pulsing) pulseGlow(this.pulsingMaterials, now);
     const t0 = this.perf ? performance.now() : 0;
-    this.renderer.render(this.scene, camera);
-    this.labelRenderer.render(this.scene, camera);
+    const view = this._hazards?.cameraFor?.(camera) ?? camera;
+    this.renderer.render(this.scene, view);
+    this.labelRenderer.render(this.scene, view);
     if (this.perf) {
       const dt = performance.now() - t0;
       if (dt > 12) console.warn(`[RioVisualizer] long render frame: ${dt.toFixed(1)}ms`);

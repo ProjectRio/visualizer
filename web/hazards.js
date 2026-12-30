@@ -15,8 +15,7 @@
 //   hz.update(nowMs, playFrame);      // every rendered frame; playFrame is the
 //                                     // shot's frame (60 fps) or null
 //
-// Hazards idle on the wall clock (a Thwomp bobs, a tornado turns, fireballs
-// rise from the grates on the game's timing). During a shot, the sim's events
+// Ambient hazards idle on the wall clock. During a shot, the sim's events
 // drive them by frame so the Thwomp drops when the game says it drops and the
 // plant spits on the frame the ball leaves it.
 //
@@ -26,6 +25,7 @@
 import * as THREE from 'three';
 import { launcherCarriage, riverPatrol } from './jungle.js';
 import { buildChomp, buildTornado } from './palace.js';
+import { buildThwomp, castleEffects } from './castleMotion.js';
 import { batch } from './batch.js';
 import { gardenFountain, gardenHedge } from './garden.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -43,17 +43,6 @@ function mesh(geo, material, shadows) {
   const m = new THREE.Mesh(geo, material);
   m.castShadow = m.receiveShadow = !!shadows;
   return m;
-}
-
-function starShape(outer, inner) {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? inner : outer;
-    const a = (i / 10) * TAU + Math.PI / 2;
-    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r); else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  s.closePath();
-  return s;
 }
 
 // A soft dark disc under something that floats or moves (shadow maps are baked
@@ -205,110 +194,94 @@ function buildPalm(spec, { shadows, theme }) {
   return { object: g, idle: (t) => { crown.rotation.z = Math.sin(t * 0.8 + spec.pos[0]) * 0.05; } };
 }
 
-// A Thwomp as the game carves it: a blue-grey stone block with a saw-toothed
-// rim all the way round and a scowl sunk into its face.
-function buildThwomp(spec, { shadows, theme }) {
-  const g = new THREE.Group();
-  const stoneColor = new THREE.Color(theme.props?.thwomp || '#7f8a92');
-  const stone = mat(stoneColor);
-  const recess = mat(stoneColor.clone().multiplyScalar(0.45));
-  const dark = mat('#1d2024');
-  const pale = mat(stoneColor.clone().lerp(new THREE.Color('#ffffff'), 0.45));
-  const W = 10.2, H = 11.8, D = 8.3;                    // its collision box
-  const body = mesh(new THREE.BoxGeometry(W - 1.4, H - 1.4, D), stone, shadows);
-  body.position.y = H / 2;
-  g.add(body);
-  // the saw-toothed rim: stubby pyramids along all four edges
-  const tooth = new THREE.ConeGeometry(0.95, 1.5, 4);
-  tooth.rotateY(Math.PI / 4);
-  tooth.scale(1, 1, D / 1.6);
-  const rim = (x, y, turn) => {
-    const t = mesh(tooth, stone, shadows);
-    t.position.set(x, y, 0);
-    t.rotation.z = turn;
-    g.add(t);
-  };
+// The wall panel and floor plate use the same plan with different relief
+// (prop bank 22, sections 10 and 12). Local Z points out of the panel.
+function castleStar(g, upright, surfaces) {
+  const frame = batch();
+  const level = upright ? 0.25 : 0.14;
+  const polygon = (radius, z) =>
+    Array.from({ length: 6 }, (_, i) => [
+      radius * Math.cos((i * Math.PI) / 3),
+      radius * Math.sin((i * Math.PI) / 3),
+      z,
+    ]);
+  function ring(outer, inner, ink) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(outer.concat(inner).flat(), 3));
+    const indices = [];
+    for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6;
+      indices.push(i, j, i + 6, i + 6, j, j + 6);
+    }
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    frame.put(geo, ink, 0, 0, 0);
+  }
+  const shoulder = polygon(3.069, level),
+    inside = polygon(2.731, level);
+  const seat = polygon(2.5, level * 0.38);
+  ring(polygon(3.3, 0), shoulder, '#476425');
+  ring(shoulder, inside, '#66862b');
+  ring(inside, seat, '#415a1b');
+  ring(seat, polygon(2.227, level), '#75633f');
+  const face = new THREE.Shape(polygon(2.227, 0).map(([x, y]) => new THREE.Vector2(x, y)));
+  frame.put(new THREE.ShapeGeometry(face), '#908059', 0, 0, level);
+  // The six orange tips emerge from the middles of the hexagon sides.
   for (let i = 0; i < 6; i++) {
-    const x = -W / 2 + 1.35 + i * ((W - 2.7) / 5);
-    rim(x, H - 0.3, 0);
-    rim(x, 0.3, Math.PI);
+    const angle = (i * Math.PI) / 3;
+    for (const [tip, base, w, h, ink] of [
+      [3.8, 2.62, 0.8, 0.01, '#766343'],
+      [3.57, 2.76, 0.55, 0.04, '#df8722'],
+    ]) {
+      const shape = new THREE.Shape([
+        new THREE.Vector2(-w, base),
+        new THREE.Vector2(0, tip),
+        new THREE.Vector2(w, base),
+      ]);
+      frame.put(new THREE.ShapeGeometry(shape).rotateZ(angle), ink, 0, 0, h);
+    }
   }
-  for (let i = 0; i < 7; i++) {
-    const y = 1.3 + i * ((H - 2.6) / 6);
-    rim(-W / 2 + 0.3, y, Math.PI / 2);
-    rim(W / 2 - 0.3, y, -Math.PI / 2);
+  const slab = frame.finish('castle-star-frame', false);
+  surfaces?.shade(slab.material, 'starStone');
+  g.add(slab);
+  // Gold face and sloping stone bevel. Keep the animation pivot at
+  // the insert, so a collected star leaves the hexagonal setting behind.
+  const vertices = [0, 0, upright ? 0.15 : 0.09],
+    colors = [1, 1, 1],
+    indices = [];
+  for (let k = 0; k < 10; k++) {
+    const a = (k * Math.PI) / 5,
+      x = Math.sin(a),
+      y = Math.cos(a);
+    const r = k % 2 ? 0.733 : 1.466,
+      base = k % 2 ? 0.9 : 1.695;
+    vertices.push(x * r, y * r, vertices[2], x * base, y * base, 0);
+    colors.push(0.89, 0.88, 0.82, 0.31, 0.32, 0.33);
+    const p = 1 + k * 2,
+      q = 1 + ((k + 1) % 10) * 2;
+    indices.push(0, q, p, p, q, q + 1, p, q + 1, p + 1);
   }
-  // the face, on the side toward the field (-z)
-  const face = new THREE.Group();
-  face.position.set(0, H / 2, -D / 2 - 0.05);
-  const slab = (w, h, material, x, y, z = 0, turn = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.16), material);
-    m.position.set(x, y, z);
-    m.rotation.z = turn;
-    face.add(m);
-    return m;
-  };
-  for (const sx of [-1, 1]) {
-    slab(3.3, 2.1, recess, sx * 2.05, 1.75, 0, sx * 0.3);           // the eye socket, slanted to a scowl
-    slab(3.7, 0.75, dark, sx * 2.15, 2.85, -0.03, sx * 0.42);       // brow
-    const eye = new THREE.Mesh(new THREE.CircleGeometry(0.78, 14), glowMat('#eef0ea', { side: THREE.DoubleSide }));
-    eye.position.set(sx * 1.75, 1.45, -0.1);
-    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.34, 10), glowMat('#101214', { side: THREE.DoubleSide }));
-    pupil.position.set(sx * 1.55, 1.35, -0.13);
-    face.add(eye, pupil);
-  }
-  slab(6.6, 2.7, recess, 0, -2.35);                                 // the mouth
-  for (let row = 0; row < 2; row++) for (let i = 0; i < 5; i++) {
-    slab(1.05, 0.95, pale, -2.5 + i * 1.25, -1.78 - row * 1.14, -0.05);
-  }
-  batchParts(g, [...g.children]);
-  for (const material of [pale, recess, dark]) {
-    batchParts(face, face.children.filter(child => child.material === material));
-  }
-  g.add(face);
-  g.position.set(...spec.pos);
-  // its face (local -z) looks down at the infield
-  g.rotation.y = Math.atan2(spec.pos[0], spec.pos[2] - 30);
-  const homeY = spec.pos[1];
-  const s = spec.slam;
-
-  // thwomp_slamControl: rise, drop, sit, climb back — by frames since the trigger
-  const slamY = (f, fall) => {
-    if (f < s.riseFrames) return homeY + s.rise * (f / s.riseFrames);
-    const top = homeY + s.rise;
-    const fallFrames = Math.ceil((top - s.floorY) / fall);
-    if (f < s.riseFrames + fallFrames) return Math.max(s.floorY, top - fall * (f - s.riseFrames));
-    const sat = s.riseFrames + fallFrames + s.holdFrames;
-    if (f < sat) return s.floorY;
-    return Math.min(homeY, s.floorY + s.returnSpeed * (f - sat));
-  };
-  return {
-    object: g,
-    idle: (t) => { g.position.y = homeY + Math.sin(t * 1.3 + spec.pos[0]) * 0.25; },
-    play: (frame, events) => {
-      const slam = events.find((e) => e.result === 'slam');
-      if (slam && frame >= slam.frame) g.position.y = slamY(frame - slam.frame, slam.fall || 3);
-    },
-  };
+  const jewel = new THREE.BufferGeometry();
+  jewel.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  jewel.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  jewel.setIndex(indices);
+  jewel.computeVertexNormals();
+  if (!upright) jewel.rotateZ(Math.PI);
+  const mat = new THREE.MeshStandardMaterial({ color: '#dec27a', roughness: 0.89, vertexColors: true });
+  surfaces?.shade(mat, 'starStone');
+  const star = new THREE.Mesh(jewel, mat);
+  star.name = 'castle-star-insert';
+  star.position.z = level + 0.011;
+  g.add(star);
+  return star;
 }
 
 // Star pads. Bowser Castle's is a stone slab with a pale star, ringed like a
 // Koopa shell: a green band with orange spikes. Wario Palace's is a star
 // pressed into the sand.
-function buildStarPad(spec, { theme }) {
+function buildStarPad(spec, { castleSurfaces }) {
   const g = new THREE.Group();
   const sand = !!spec.sand;
-  const flat = (geo, color, z, basic = false) => {
-    const m = new THREE.Mesh(
-      geo,
-      basic
-        ? glowMat(color, { side: THREE.DoubleSide })
-        : new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide }),
-    );
-    m.position.z = z;
-    g.add(m);
-    return m;
-  };
   let star;
   if (sand) {
     // Continuous vertex shading across the five ridges. Let the sand
@@ -344,33 +317,17 @@ function buildStarPad(spec, { theme }) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
     geo.computeVertexNormals();
-    star = flat(geo, 0xffffff, 0);
-    Object.assign(star.material, {
+    star = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      roughness: 0.9,
+      side: THREE.DoubleSide,
       vertexColors: true,
       transparent: true,
       depthWrite: false,
       forceSinglePass: true,
-    });
+    }));
+    g.add(star);
   } else {
-    flat(new THREE.RingGeometry(2.55, 3.25, 28), theme.props?.padRing || '#3f8f2c', 0.01);
-    const spike = new THREE.Shape();
-    spike.moveTo(-0.52, 0);
-    spike.lineTo(0.52, 0);
-    spike.lineTo(0, 1.0);
-    spike.closePath();
-    const spikeGeo = new THREE.ShapeGeometry(spike);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU;
-      const m = flat(spikeGeo, theme.props?.padSpike || '#f0a024', 0.02);
-      m.position.set(Math.sin(a) * 3.0, Math.cos(a) * 3.0, 0.02);
-      m.rotation.z = -a;
-    }
-    batchParts(
-      g,
-      g.children.filter((child) => child.geometry === spikeGeo),
-    );
-    flat(new THREE.CircleGeometry(2.6, 28), theme.props?.pad || '#7d7658', 0.015);
-    star = flat(new THREE.ShapeGeometry(starShape(2.15, 0.95)), theme.props?.padStar || '#e2cf8c', 0.03, true);
+    star = castleStar(g, spec.upright, castleSurfaces);
   }
   const starMat = star.material;
   starMat.userData.baseColor = starMat.color.clone();
@@ -403,8 +360,9 @@ function buildStarPad(spec, { theme }) {
  * joint. The pattern is drawn in world space, so it keeps its shape whatever
  * the pool's triangles are. grate: { cell, width, color, rivet } in metres.
  */
-function grateMaterial(lava, grate = {}) {
+function grateMaterial(lava, grate = {}, open = false) {
   const material = glowMat(lava, { side: THREE.DoubleSide });
+  if (open) Object.assign(material, { transparent: true, depthWrite: false, forceSinglePass: true });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGrateCell = { value: grate.cell ?? 1.1 };
     shader.uniforms.uGrateWidth = { value: grate.width ?? 0.24 };
@@ -435,23 +393,32 @@ function grateMaterial(lava, grate = {}) {
           // the lava is hottest in the middle of each opening
           float heat = 0.72 + 0.4 * smoothstep(0.0, 0.4 * uGrateCell, edge);
           vec3 grate = mix(uGrateColor * (0.75 + 0.5 * smoothstep(0.0, uGrateWidth * 0.5, edge)), uRivetColor, rivet);
-          diffuseColor.rgb = mix(diffuseColor.rgb * heat, grate, max(bar, rivet));
+          ${open ? `diffuseColor = vec4(grate, bar);` : `diffuseColor.rgb = mix(diffuseColor.rgb * heat, grate, max(bar, rivet));`}
         }`);
   };
-  material.customProgramCacheKey = () => `grate-${grate.cell}-${grate.width}-${grate.color}-${grate.rivet}`;
+  material.customProgramCacheKey = () => `grate-${open}-${grate.cell}-${grate.width}-${grate.color}-${grate.rivet}`;
   return material;
 }
 
 // A lava pool under its grate. spec.tris is the pool's own outline from the
 // park model, as flat [x, z] triangles; the ball treats it as solid floor.
 // Round it runs the riveted copper band the game frames each pool with.
-function buildLavaPool(spec, { glow, pulsing, theme }) {
+function buildLavaPool(spec, { glow, pulsing, theme, castleSurfaces }) {
   const g = new THREE.Group();
   const t = spec.tris;
   const positions = [];
   for (let i = 0; i < t.length; i += 2) positions.push(t[i], 0.05, t[i + 1]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (castleSurfaces) {
+    // The visible lava is four metres below. Only the sheet of hexagonal
+    // bars sits at field level. The SVG supplies its rim and fasteners.
+    const grid = grateMaterial('#ffffff', { cell: .84, width: .085, color: '#804723' }, true);
+    const mesh = new THREE.Mesh(geo, grid);
+    mesh.name = 'castle-grate';
+    g.add(mesh);
+    return { object: g };
+  }
   const lavaMat = grateMaterial(theme.props?.lava || '#ff6410', { color: theme.props?.grate, rivet: theme.props?.rivet });
   lavaMat.userData.baseColor = lavaMat.color.clone();
   pulsing.push(lavaMat);
@@ -515,48 +482,6 @@ function buildLavaPool(spec, { glow, pulsing, theme }) {
     batchParts(g, g.children.filter(child => child.geometry === shape));
   }
   return { object: g };
-}
-
-// flameControl: each grate waits rng(240)+1 frames, then lobs a fireball that
-// rises to ~10 m and lands 9-12 m away. Visual only — a fireball never moves
-// the ball (it stuns fielders).
-function buildFireGrate(spec, { glow, glowTexture }) {
-  const g = new THREE.Group();
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(1.15, 12, 10), glowMat('#ffb020'));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTexture, color: '#ff6a10', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85,
-  }));
-  halo.scale.set(7, 7, 1);
-  ball.add(halo);
-  ball.visible = false;
-  g.add(ball);
-  glow.push(ball);
-  let seed = (Math.abs(spec.pos[0]) * 131 + spec.pos[2] * 17) | 0;
-  const rng = (max) => { seed = (seed * 5 + 1) % 32768; return seed % max; };   // the stadium LCG
-  let nextAt = (rng(spec.maxIdle) + 1) / 60;
-  let flight = null;
-  return {
-    object: g,
-    idle: (t) => {
-      if (!flight && t >= nextAt) {
-        const heading = rad(spec.angleBase + rng(spec.angleSpread));
-        const speed = spec.speeds[rng(3)];
-        flight = { t0: t, vx: Math.cos(heading) * speed, vz: Math.sin(heading) * speed };
-      }
-      if (!flight) return;
-      const f = (t - flight.t0) * 60;
-      const y = spec.pos[1] + spec.launchVy * f - 0.5 * spec.gravity * f * f;
-      if (y < spec.pos[1] - 0.5 && f > 10) {
-        flight = null;
-        ball.visible = false;
-        nextAt = t + (rng(spec.maxIdle) + 1) / 60;
-        return;
-      }
-      ball.visible = y > -1;
-      ball.position.set(spec.pos[0] + flight.vx * f, y, spec.pos[2] + flight.vz * f);
-      ball.scale.setScalar(1 + 0.12 * Math.sin(t * 22));
-    },
-  };
 }
 
 function buildPiranha(spec, { shadows }) {
@@ -1263,7 +1188,7 @@ function buildVine(spec, { shadows }) {
 }
 
 const BUILDERS = {
-  palm: buildPalm, thwomp: buildThwomp, starPad: buildStarPad, lavaPool: buildLavaPool, fireGrate: buildFireGrate,
+  palm: buildPalm, thwomp: buildThwomp, starPad: buildStarPad, lavaPool: buildLavaPool,
   chomp: buildChomp, tornado: buildTornado, piranha: buildPiranha, block: buildBlock, fountain: buildFountain,
   cannon: buildCannon, klaptrap: buildKlaptrap, panel: buildPanel, wallPanel: buildWallPanel,
   windmill: buildWindmill, hedge: buildHedge, vine: buildVine,
@@ -1273,11 +1198,11 @@ const BUILDERS = {
  * Build a park's hazards and set pieces.
  * Returns { group, glow, pulsing, animated, update(nowMs, playFrame), setEvents(events) }.
  */
-export function buildHazards(park, theme, { shadows = false, glowTexture = null, gardenSurfaces, jungleSurfaces } = {}) {
+export function buildHazards(park, theme, { shadows = false, glowTexture = null, gardenSurfaces, jungleSurfaces, castleSurfaces, channelHeight } = {}) {
   const group = new THREE.Group();
   const glow = [], pulsing = [];
   const actors = new Map();
-  const ctx = { shadows, theme, glow, pulsing, glowTexture, gardenSurfaces, jungleSurfaces };
+  const ctx = { shadows, theme, glow, pulsing, glowTexture, gardenSurfaces, jungleSurfaces, castleSurfaces };
   for (const spec of park?.hazards || []) {
     const build = BUILDERS[spec.kind];
     if (!build) continue;
@@ -1287,9 +1212,11 @@ export function buildHazards(park, theme, { shadows = false, glowTexture = null,
     group.add(actor.object);
     if (actor.pulse) pulsing.push(actor.pulse);
   }
-  let hasEvents = false, fielders = null;
+  ctx.castle = castleEffects(park?.hazards ?? [], group, glow,channelHeight);
+  let hasEvents = false, fielders = null, ambientStart;
   return {
     group, glow, pulsing,
+    cameraFor: ctx.castle?.cameraFor,
     animated: [...actors.values()].some((a) => a.idle),
     /** Hand over a path's sim events; each hazard keeps the ones that name it. */
     setEvents(events, defenders = null, points = null) {
@@ -1308,11 +1235,20 @@ export function buildHazards(park, theme, { shadows = false, glowTexture = null,
       return lastFrame;
     },
     /** Advance to wall-clock `nowMs`; `playFrame` is the running shot's frame, or null. */
-    update(nowMs, playFrame = null) {
+    update(nowMs, playFrame, fireFrame = playFrame) {
       const t = nowMs / 1000;
+      ctx.castle?.begin();
       for (const actor of actors.values()) {
         actor.idle?.(t, playFrame, fielders);
         if (playFrame != null && (actor.events.length || actor.prepare)) actor.play?.(playFrame, actor.events);
+      }
+      // Hosts without a replay clock still get ambient fire. Explicit null freezes the park.
+      if (ctx.castle) {
+        if (fireFrame === undefined) {
+          ambientStart ??= nowMs;
+          fireFrame = (nowMs - ambientStart) * .06;
+        }
+        ctx.castle.finish(fireFrame);
       }
     },
     get hasEvents() { return hasEvents; },

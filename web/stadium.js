@@ -9,6 +9,9 @@
 // the stills the next time render_stadiums.py runs.
 
 import * as THREE from 'three';
+import { castleGlow } from './castleLighting.js';
+import { castleTrim, castleStatue, castleRange } from './castle.js';
+import { castleProxy, castleWall } from './castleTowers.js';
 import { buildIsland, coastalSky, floodlights } from './island.js';
 import { buildPalaceScene } from './palaceScene.js';
 import { buildJungle } from './jungle.js';
@@ -189,7 +192,7 @@ function buildRidge(ridge, glow, pulsing) {
     colors.push(cFoot.r, cFoot.g, cFoot.b, cTop.r, cTop.g, cTop.b);
     const f0 = i * 2, t0 = i * 2 + 1, f1 = ((i + 1) % n) * 2, t1 = ((i + 1) % n) * 2 + 1;
     indices.push(f0, f1, t0, f1, t1, t0);
-    if (ridge.emissiveStreaks && i % Math.round(ridge.emissiveStreaks.every * n / lobes) === 0) {
+    if (ridge.emissiveStreaks && (i + 9) % Math.round(ridge.emissiveStreaks.every * n / lobes) === 0) {
       const w = 0.012 * ridge.radius;
       const mid = (u, v, k) => u.map((x, j) => x + (v[j] - x) * k);
       const a0 = mid(top, nextTop, 0.2), a1 = mid(top, nextTop, 0.8);
@@ -203,7 +206,8 @@ function buildRidge(ridge, glow, pulsing) {
   geo.setIndex(indices);
   geo.computeVertexNormals();
   const group = new THREE.Group();
-  group.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide })));
+  const rock = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+  group.add(new THREE.Mesh(geo, rock));
   if (streakPos.length) {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.Float32BufferAttribute(streakPos, 3));
@@ -261,7 +265,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   const glow = [];
   const pulsing = [];
   const lights = [];
-  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars, theme.surface);
+  const surfaces = createSurfaces(theme.surface === 'island' && !!theme.stars, theme.surface, !!theme.championship);
   const request = new AbortController();
   const park = theme.surface;
 
@@ -313,7 +317,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   let plan = null, planGround = null, moundColor = null;
   if (!classic && !paint && json.Plan && theme.paint !== false) {
     const planTint = new THREE.Color(theme.paint?.tint || '#ffffff').multiplyScalar((theme.paint?.gain ?? 1.6) / (json.Plan.gain || 1));
-    plan = buildFieldPlan(json.Plan, { tint: planTint, shadows, surfaces, park, signal: request.signal });
+    plan = buildFieldPlan(json.Plan, { tint: planTint, shadows, surfaces, park, glow, signal: request.signal });
     planGround = new THREE.Color(json.Plan.ground).multiply(planTint);
     group.add(plan.group);
     if (park === 'island') {
@@ -324,6 +328,20 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     if (letters) group.add(letters);
   }
 
+  const keep = park === 'castle' && plan && json.Plan.authored;
+  // Only the side vents can land below deck level. Sample the collision
+  // triangles at launch, independently of the visible surface or map scale.
+  const channel = [];
+  const down = new THREE.Vector3(0,-1,0);
+  const probe = new THREE.Ray(new THREE.Vector3(),down);
+  const contact = new THREE.Vector3();
+  function channelHeight(x,z) {
+    probe.origin.set(x,1,z);
+    for(const [a,b,c] of channel) {
+      if(probe.intersectTriangle(a,b,c,false,contact)) return contact.y;
+    }
+    return 0;
+  }
   const meadow = park === 'meadow' && plan && json.Plan.authored;
   const desert = park === 'palace' && plan && json.Plan.authored;
   const jungle = park === 'jungle' && plan && json.Plan.authored;
@@ -343,12 +361,34 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   let index = -1;
   forEachTriangle(json, (pa, pb, pc, collisionType) => {
     index++;
-    if (hidden.has(index)) return;
     const tri = [pa, pb, pc].map(p => [p.Point.X, -p.Point.Y, p.Point.Z]); // y-down → y-up
     const key = COLLISION_TYPE_KEYS[collisionType & 0x0f];
+    if (park==='castle' && (key==='pitWall'||key==='pit') && tri.every(p=>p[2]<40)) {
+      channel.push(tri.map(p=>new THREE.Vector3(...p)));
+    }
+    // The paint sheet hides the upright planes across the raised bridges.
+    // Keep those planes in the invisible raycast mesh with the other proxies.
+    if (hidden.has(index)) {
+      if (keep && key === 'back' && castleProxy(tri, key)) boundary.push(...tri[0], ...tri[1], ...tri[2]);
+      return;
+    }
     // Wario's pen planes are ball barriers across open arches (type 0x8b).
     // Keep them on the raycast target, including in the paint preview.
     if (park === 'palace' && key === 'chomp') {
+      boundary.push(...tri[0], ...tri[1], ...tri[2]);
+      return;
+    }
+    // Preserve the solid collision floor for raycasts. The visible deck
+    // has three openings with sloping walls below the metalwork.
+    const replaceStone = keep && key === 'oob' && (
+      // Keep the level paving beneath the statue when hiding its collision shell.
+      (tri.every(([x,y,z]) => Math.abs(x)<12 && z>86 && y>4) &&
+        !tri.every(([,y]) => Math.abs(y-4.27)<.02)) ||
+      // Replace the solid backstop and dugouts with the open gate and stepped terraces.
+      tri.every(([x,y,z]) => Math.abs(x)<30 && y<=5.26 && z < -4) ||
+      tri.every(([x,y,z]) => Math.abs(x)<36 && z>98 && y>=16.96) ||
+      tri.every(([x,y,z]) => z < -28 && Math.abs(x)<19 && y>14.2));
+    if (keep && (key === 'grass' || replaceStone || castleProxy(tri, key))) {
       boundary.push(...tri[0], ...tri[1], ...tri[2]);
       return;
     }
@@ -429,6 +469,23 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
         c = moundColor;
       }
       finish = jungle && c === moundColor ? 'platform' : fieldSurface(park, c);
+    } else if (keep) {
+      const y = (tri[0][1]+tri[1][1]+tri[2][1])/3;
+      c = new THREE.Color(key === 'pitWall' ? '#716658' :
+        isGround ? '#918773' : key === 'oob' ? '#7c7d6d' : '#6d706b');
+      finish = isGround ? 'stone' : castleWall(tri, key);
+      if (finish === 'towerCorners' || finish === 'backBrick') c.set('#707878');
+      if (key === 'pitWall') {
+        finish = 'carving';
+        c.set('#797579');
+      }
+      if (key === 'back' && Math.abs(cx)>31 && cz<42) c.set('#898577');
+      if (key === 'wall' && y > 9) c.multiplyScalar(1.08);
+      // Group03/18 is the dark continuous walkway below the Thwomps.
+      if (isGround && Math.abs(y-5)<.01 && cz>59 && Math.abs(cx)>26) {
+        c.set('#776848');
+        finish = 'carving';
+      }
     } else if (plan && park === 'island' && Math.abs(cz - 101.83) < .02 && cx < 0) {
       finish = 'board';
     } else if (plan && park === 'island' && cx < -6 && cx > -12 && cz > 102 && cz < 103 && tri.every(p => p[1] > 14.5)) {
@@ -546,6 +603,11 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
   base.renderOrder = -1000;
   base.castShadow = base.receiveShadow = shadows;
   group.add(base);
+  if (keep) {
+    castleTrim(group, shadows, surfaces, glow);
+    castleStatue(group, surfaces);
+    if (theme.championship) group.add(castleGlow(surfaces.time));
+  }
   if (desert) buildPalaceScene(group, surfaces, shadows, bust);
   const volcano = jungle ? buildJungle(group, shadows, rails, surfaces) : null;
   if (boundary.length) {
@@ -567,7 +629,8 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     ? new THREE.MeshBasicMaterial({ color: backdrop.sea.color, toneMapped: false })
     : new THREE.MeshStandardMaterial({ color: backdrop.sea?.color || theme.horizon || theme.palette.oob, roughness: backdrop.sea ? 0.35 : 1, metalness: 0 });
   if (plan && backdrop.sea) surfaces.shade(horizonMat, seaGlow ? 'lava' : park === 'island' ? 'coast' : 'sea');
-  const horizon = new THREE.Mesh(new THREE.CircleGeometry(1400, 64), horizonMat);
+  const horizon = new THREE.Mesh(new THREE.CircleGeometry(keep ? 144 : 1400, 64), horizonMat);
+  if (keep) horizon.position.z = 28.8;
   horizon.rotation.x = -Math.PI / 2;
   horizon.position.y = theme.horizonY ?? -0.6;
   horizon.receiveShadow = shadows && !seaGlow && !coast;
@@ -586,7 +649,8 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     pulsing.push(horizonMat);
     glow.push(horizon);
   }
-  for (const ridge of meadow ? [] : backdrop.ridges || []) {
+  if (keep) group.add(castleRange(surfaces));
+  for (const ridge of meadow || keep ? [] : backdrop.ridges || []) {
     const hills = buildRidge(ridge, glow, pulsing);
     hills.name = 'ridge';
     group.add(hills);
@@ -606,6 +670,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     mat.userData.baseColor = new THREE.Color(hex);
     pulsing.push(mat);
     const mesh = new THREE.Mesh(eg, mat);
+    if (keep && key === 'pit') mesh.name = 'castle-pits';
     group.add(mesh);
     glow.push(mesh);
   }
@@ -657,7 +722,7 @@ export function buildStadium(json, theme, { explore = false, shadows = false, pa
     group.traverse(obj => { if (obj.isInstancedMesh) obj.dispose(); });
     for (const light of lights) light.shadow.dispose();
   }
-  return { group, base, village, palace, volcano, gardenSurfaces: garden ? surfaces : null, jungleSurfaces: jungle ? surfaces : null, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
+  return { group, base, channelHeight:channel.length?channelHeight:null, castleSurfaces: keep ? surfaces : null, village, palace, volcano, gardenSurfaces: garden ? surfaces : null, jungleSurfaces: jungle ? surfaces : null, glow, pulsing, lights, update: surfaces.update, dispose, ready: (paint || plan)?.ready ?? Promise.resolve() };
 }
 
 /** Point the scene's sky, fog, and key lights at a theme (stream view). */

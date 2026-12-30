@@ -24,7 +24,7 @@ const jsonPre = document.getElementById('jsonPre');
 
 let viewModeState = 'stream';
 let cinematicPreview = false;
-let nightMode = false;
+const nightParks = new Set();
 let currentParams = {};
 let renderer = makeRenderer();
 
@@ -36,7 +36,7 @@ function makeRenderer() {
     cinematic: cinematicPreview,
     fixedCam: cinematicPreview,
     viewMode: viewModeState,
-    night: nightMode,
+    night: nightParks.has(stadiumSelect.value),
   });
 }
 
@@ -96,7 +96,9 @@ function onParamsChanged(params) {
 
 async function loadStadium(name) {
   const resp = await fetch(`/api/stadium/${encodeURIComponent(name)}`);
-  renderer.setStadium(name, await resp.json());
+  const json = await resp.json();
+  renderer.night = nightParks.has(name);
+  renderer.setStadium(name, json);
   syncNightButton();
 }
 stadiumSelect.addEventListener('change', async () => {
@@ -109,10 +111,14 @@ const nightBtn = document.getElementById('night');
 function syncNightButton() {
   const available = hasNight(stadiumSelect.value);
   nightBtn.disabled = !available;
-  nightBtn.classList.toggle('on', nightMode && available);
+  nightBtn.textContent = stadiumSelect.value === 'Bowser Castle' ? 'Championship' : 'Night';
+  nightBtn.classList.toggle('on', nightParks.has(stadiumSelect.value) && available);
 }
 nightBtn.addEventListener('click', () => {
-  nightMode = !nightMode;
+  const name = stadiumSelect.value;
+  const nightMode = !nightParks.has(name);
+  if (nightMode) nightParks.add(name);
+  else nightParks.delete(name);
   syncNightButton();
   renderer.setNight(nightMode);
 });

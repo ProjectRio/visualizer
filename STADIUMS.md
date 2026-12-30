@@ -2,7 +2,7 @@
 
 RioVisualizer owns the park visuals. The executable and browser clients supply the camera, simulation clock and gameplay overlays. The checkout named `RioVisualizer-pyrio-1.0` uses a PyRio submodule based on **v1.1.0** with the Wario Palace hazard updates.
 
-For the next park, follow the [Bowser Castle art direction and handoff](BOWSER_CASTLE.md).
+See the [Bowser Castle art direction and handoff](BOWSER_CASTLE.md) for the visual goals.
 
 ## Preview
 
@@ -34,6 +34,18 @@ The map and the transition are isolated to Studio. They do not run during still 
 - The original mesh order links the surface indices to collision triangles. The renderer retains the raw strips for indexed paint and debug views. The wall profile is a camera approximation. Never use it for collision decisions.
 - `web/park.js` combines the bowl, hazards and diamond. `web/surfaces.js` supplies the materials. `web/markings.js` draws lettering. The SVG plans use metres with home near the origin and positive Z toward centre field. The world mirrors X once.
 - Set `authored` in the plan JSON for custom drawings. The trace tool leaves those plans intact. Keep original game exports local and out of the repositories.
+
+## Bowser Castle reference
+
+[Championship lighting](http://127.0.0.1:5277/studio.html?park=Bowser%20Castle&shot=Game%20view&night=1&motion=1) is optional. Use the Championship switch in Studio or the stream view, or pass `night=1` to the still renderer. The standard castle stays selected by default. Hosts can call `setNight(true)` on the hit renderer or pass `getTheme('Bowser Castle', true)` to `buildPark` and `applyEnvironment`. The lava and sparks advance with the park’s existing clock.
+
+Compare [Game view in Studio](http://127.0.0.1:5277/studio.html?park=Bowser%20Castle&shot=Game%20view) with [editor entry 11 and prop bank 22](http://127.0.0.1:5278/?park=11&props=1). Run `python3 tools/check_castle_field.py /path/to/field.glb` with the editor’s section 3 export. This compares horizontal landmarks against Group02 and the outer deck against collision. The inner home hexagon is simplified.
+
+Keep the three deck holes paired with their lava contours in `castle-diamond.svg`. The skirts in `web/castle.js` connect corresponding vertices. The grates remain at field level, with the molten surface 3.969 m below. The island must clear the pits even with the miniature at 140% height. Run `node tools/check-zoom.mjs` after rebuilding the miniature.
+
+Enable [Motion in Studio](http://127.0.0.1:5277/studio.html?park=Bowser%20Castle&shot=Game%20view&motion=1) to rehearse two PyRio hits into opposite corners. Run `node tools/check-castle.mjs` to check their timing. In replay hosts, pass `hazards.setEvents(path.events, defenders, path.points)` and include its returned frame in the playback duration. Call `hazards.update(nowMs, playFrame)` at 60 game ticks per second, then draw the scene and labels with `hazards.cameraFor?.(camera) ?? camera`. Each landing shakes this temporary view for 60 ticks unless reduced motion is enabled. Passing null for the frame clears motion. Omitting the frame allows ambient fire in viewers without a replay clock.
+
+The fireball arcs use the six PyRio spawners and the update order from `sta_c1.c`. The replay lacks console launch rolls, so each vent has a repeatable visual sequence. The side vents test the descending arc against the channel floor and sloped banks. The seven embers follow the launch orientation, and a single batched translucent trail bridges the gap to each head. The effects do not simulate burns, ball strikes or fielder avoidance. As in `thwomp_setFaceTexture`, the closed eyes appear only in the perched state. The angry expression lasts from windup through the last return movement.
 
 ## Wario Palace reference
 
@@ -108,7 +120,7 @@ Set `RENDER_BASE` for a non-default localhost port and `SHOTS` to an output dire
 
 In ProjectRio-frontend run `RIO_VISUALIZER=/absolute/path/to/RioVisualizer npm run sync:stadiums` with Python 3 available, then `npm run check`. The sync checks every collision collection before exporting. It writes the generated modules in `components/visualizer/park`, the small park payloads next to the existing collision JSON and the draft images in `public/stadiums/renders`. The separate two-dimensional tracker uses its own camera and art.
 
-PRSH uses the vendored Three.js 0.169 modules and the visualizer submodule. For local development or a preview build, set `PRSH_RIO_VISUALIZER` to this checkout's absolute path before launching PRSH or running its PyInstaller build. A release should pin the reviewed RioVisualizer commit in the PRSH submodule. The packaged runtime always loads its bundled files.
+PRSH uses the vendored Three.js 0.169 modules and the visualizer submodule. Its offline bundle needs `addons/loaders/SVGLoader.js` and `addons/utils/BufferGeometryUtils.js` from the same Three.js release alongside OrbitControls and CSS2DRenderer. For local development or a preview build, set `PRSH_RIO_VISUALIZER` to this checkout's absolute path before launching PRSH or running its PyInstaller build. A release should pin the reviewed RioVisualizer commit in the PRSH submodule. The packaged runtime always loads its bundled files.
 
 ## Broadcast performance
 

@@ -104,10 +104,10 @@ export const THEMES = {
   'Bowser Castle': {
     surface: 'castle',
     label: 'Molten Keep',
-    skyTop: '#0d0a14', skyBottom: '#5a2414',
-    fog: '#3a1a12', fogDensity: 0.0012,
+    skyTop: '#16161e', skyBottom: '#403b42',
+    fog: '#40383a', fogDensity: 0.00155,
     // Grey stone under a cold key light, warmed from below by the lava sea.
-    hemi: { sky: '#c8cad6', ground: '#8a7468', intensity: 1.5 },
+    hemi: { sky: '#c8cad6', ground: '#aaa69b', intensity: 1.78 },
     sun: { color: '#eeeaf6', intensity: 1.5, position: [70, 110, -80] },
     lineGlow: '#ffd9a0',
     palette: {
@@ -125,11 +125,21 @@ export const THEMES = {
     backdrop: {
       sea: { color: '#e04a08', glow: true },
       ridges: [
-        { radius: 300, height: 120, base: '#2a1a16', peak: '#5a4a44', count: 36, seed: 11, jag: 0.55, y: -16, emissiveStreaks: { color: '#ff6a10', every: 5 } },
-        { radius: 470, height: 190, base: '#170f10', peak: '#3a2c2c', count: 30, seed: 29, jag: 0.5, y: -16 },
+        { radius: 225, height: 58, base: '#4e4341', peak: '#948367', count: 32, seed: 11, jag: 0.64, y: -16, emissiveStreaks: { color: '#f57621', every: 4 } },
+        { radius: 337, height: 64, base: '#423942', peak: '#6f655b', count: 28, seed: 29, jag: 0.58, y: -16 },
       ],
     },
     exposure: 1.1,
+    night: {
+      label: 'Championship', championship: true, optIn: true,
+      skyTop: '#100d32', skyBottom: '#cf3c31',
+      fog: '#362355', fogDensity: 0.00185,
+      hemi: { sky: '#839aff', ground: '#b23552', intensity: .82 },
+      sun: { color: '#b8d5ff', intensity: 1.32, position: [-60, 105, 50] },
+      exposure: 1.07,
+      // The five openings light the masonry directly in the surface shader.
+      lamps: [],
+    },
     // No lamps as such: a low warm light where each pool glows.
     lamps: [
       { x: -42, y: 5, z: 58, color: '#ff7a20', intensity: 9, decay: 1, glow: 0 },
@@ -312,7 +322,12 @@ export function hasNight(stadiumName) {
   return !!(THEMES[stadiumName] || FALLBACK).night;
 }
 
-/** The theme the pre-rendered stills use: the park after dark when it has a night look. */
-export function getRenderTheme(stadiumName) {
-  return getTheme(stadiumName, true);
+/** Stills keep their usual lighting unless explicitly overridden. */
+export function renderAtNight(stadiumName) {
+  const night = getTheme(stadiumName).night;
+  return !!night && !night.optIn;
+}
+
+export function getRenderTheme(stadiumName, night = renderAtNight(stadiumName)) {
+  return getTheme(stadiumName, night);
 }

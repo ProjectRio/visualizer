@@ -195,6 +195,48 @@ function aim(view) {
 function requestDraw() {
   if (!frame) frame = requestAnimationFrame(draw);
 }
+// Studio has no live ball. Rehearse two actual PyRio hits, one to each
+// corner, on a loop. Only the preview requests these demonstration events.
+let castleDemo;
+function previewCastle(now) {
+  if (!castleDemo || castleDemo.owner !== hr._hazards) {
+    const demo = { owner: hr._hazards, start: null };
+    castleDemo = demo;
+    Promise.all(
+      [1330, 735].map(async (heading, i) => {
+        const response = await fetch('/api/simulate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            stadium: 'Bowser Castle',
+            show_one_hit: true,
+            override_horizontal_angle: heading,
+            override_vertical_angle: 190,
+            override_power: 160,
+            hazard_seed: i ? 4 : 3,
+          }),
+        });
+        const path = (await response.json()).paths[0];
+        return path.events
+          .filter((e) => e.what === 'thwomp')
+          .map((e) => ({ ...e, frame: e.frame + i * 300 - 50 }));
+      }),
+    )
+      .then((events) => {
+        if (demo === castleDemo) {
+          demo.owner.setEvents(events.flat());
+          demo.ready = true;
+        }
+      })
+      .catch((error) => {
+        console.warn('Castle preview hits unavailable', error);
+        demo.ready = true; // Still show ambient fire when the sim is offline.
+      });
+  }
+  if (!castleDemo.ready) return null;
+  castleDemo.start ??= now;
+  return Math.floor((now - castleDemo.start) * 0.06);
+}
 function draw(now) {
   frame = null;
   if (document.hidden || !hr) return;
@@ -204,7 +246,11 @@ function draw(now) {
   if ((moving || flight) && hr.broadcast && now - hr._lastFrame < 32) return;
   const t = moving ? now : 0;
   const camera = explore(t);
-  if (hr.world.visible) hr._hazards?.update(t);
+  const demo = moving && hr.currentStadiumName === 'Bowser Castle' && distance() < 180 && !flight;
+  if (!demo && castleDemo) castleDemo.start = null;
+  // Repeat the two hits without popping airborne fireballs at the loop boundary.
+  const tick = demo ? previewCastle(t) : null;
+  if (hr.world.visible) hr._hazards?.update(t, tick == null ? null : tick % 600, tick);
   hr.renderer.toneMappingExposure =
     Number($('light').value) * (getTheme($('park').value, $('night').checked).exposure ?? 1);
   hr._renderFrame(t, moving && hr.world.visible, camera);
@@ -218,6 +264,8 @@ async function load(arrive) {
     name = $('park').value,
     look = $('look').value;
   $('night').disabled = !hasNight(name);
+  $('night').checked = nightParks.has(name);
+  $('nightLabel').textContent = name === 'Bowser Castle' ? 'Championship' : 'Night';
   $('stats').value = 'Loading';
   const response = await fetch(
     '/api/stadium/' + encodeURIComponent(name) + (look === 'paint' ? '?paint=1' : ''),
@@ -256,6 +304,7 @@ async function load(arrive) {
   hr.paint = look === 'paint';
   hr.night = $('night').checked;
   hr.explore = look === 'studio';
+  castleDemo = null;
   hr.setStadium(name, data);
   aim(view);
   await hr._stadiumBuild?.ready;
@@ -331,6 +380,7 @@ $('viewport').addEventListener('click', (e) => {
   if (closest) visit(closest);
 });
 function gameCamera(name) {
+  if (name === 'Bowser Castle') return { position: [0, 44, -57], target: [0, 9, 45], fov: 51 };
   if (name === 'Wario Palace') return { position: [1, 57, -63], target: [0, 15, 48], fov: 53 };
   if (name === 'DK Jungle')
     return { position: [-13.168, 18.936, -43.002], target: [6.874, 6.288, 45], fov: 39.606 };
@@ -341,8 +391,16 @@ function gameCamera(name) {
 const params = new URLSearchParams(location.search);
 const park = params.get('park');
 $('park').value = stadiums.includes(park) ? park : initial;
+$('motion').checked = params.get('motion') === '1';
 if (params.get('shot') === 'Game view') $('shot').value = 'Game view';
-for (const id of ['park', 'look', 'night', 'budget']) $(id).onchange = refresh;
+const nightParks = new Set();
+if (params.get('night') === '1' && hasNight($('park').value)) nightParks.add($('park').value);
+$('night').onchange = () => {
+  if ($('night').checked) nightParks.add($('park').value);
+  else nightParks.delete($('park').value);
+  refresh();
+};
+for (const id of ['park', 'look', 'budget']) $(id).onchange = refresh;
 $('shot').onchange = () => {
   stop();
   if ($('shot').value === 'World') travel(true);

@@ -49,12 +49,17 @@ try {
         // Keep both dark silhouettes at map scale. Fine teeth, chains
         // and the moving sand are below a pixel in the overview.
         const chomp = o.name === 'palace-chomp';
-        const geo = chomp ? new T.SphereGeometry(o.userData.radius, 10, 6) : o.geometry,
+        const block = o.parent.name === 'castle-thwomp';
+        const geo = chomp ? new T.SphereGeometry(o.userData.radius, 10, 6)
+          : block ? new T.BoxGeometry(10.8, 12.14, 9.8).translate(0, 6.07, 0) : o.geometry,
           attr = geo.attributes;
         if (o.name === 'garden-trim') continue;
-        const plan = o.parent.name === 'field-plan';
+        // Castle paving and pits already have real heights. Flattening the
+        // SVG layers here would seal the pits and hide the diamond.
+        const castle = name === 'Bowser Castle' && o.parent.name === 'field-plan';
+        const plan = !castle && o.parent.name === 'field-plan';
         const peak = built.volcano && o.parent === built.volcano;
-        const precise = chomp || o.name === 'palace-bust' || (plan && name === 'Wario Palace') || ['jungle-falls', 'jungle-banner', 'jungle-tent', 'jungle-pool'].includes(o.name) || (plan && (built.village || built.palace || built.volcano));
+        const precise = castle || chomp || o.name === 'palace-bust' || (plan && name === 'Wario Palace') || ['jungle-falls', 'jungle-banner', 'jungle-tent', 'jungle-pool'].includes(o.name) || (plan && (built.village || built.palace || built.volcano));
         // A single depth-writing draw replaces the ordered SVG passes.
         // Keep successive colours apart and preserve the 6/8 cm button
         // rims and faces on Toy Field. Its SVG consists of floor studs.
@@ -84,17 +89,18 @@ try {
               points.some(
                 (p) => Math.abs(p.x) > 130 || (!peak && Math.abs(p.z - 42) > (built.village ? 180 : 140)),
               ) ||
-              (o.name !== 'jungle-pool' && points.every((p) => p.y < -1))
+              (o.name !== 'jungle-pool' && o.name !== 'castle-pits' && points.every((p) => p.y < -1))
             )
               continue;
             normal.subVectors(points[1], points[0]).cross(side.subVectors(points[2], points[0]));
             if (
-              normal.lengthSq() < (precise || peak ? 0.001 : plan || panel ? 1 : o === built.base ? 16 : 42)
+              normal.lengthSq() < (o.name === 'castle-rims' ? 0.15 : precise || peak ? 0.001 : plan || panel ? 1 : o === built.base ? 16 : 42)
             )
               continue;
             normal.normalize();
             if (normal.y < 0) normal.negate();
             color.copy(o.material.color);
+            if (block) color.set('#939da3');
             if (built.village && o.material.map) color.set('#fff3ca');
             if (o.name === 'jungle-banner') color.set('#d89938');
             if (o.name === 'jungle-tent') color.set('#c66a4a');

@@ -93,9 +93,10 @@ function pose([eye, at, fov, zoom = 1], ortho) {
 }
 $('shot').onchange = () => {
   const name = $('shot').value;
-  // Peach's high royal box obscures home plate from the Yoshi camera.
+  // Clear the castle towers and Peach's royal box behind home plate.
   let view = shots[name];
   if (name === 'Game view') {
+    if ($('park').value === '11') view = [[0, 44, 57], [0, 9, -45], 51];
     if ($('park').value === '14') view = [[-1, 57, 63], [0, 15, -48], 53];
     if ($('park').value === '17') view = [[0, 47, 54], [0, 8, -42], 55];
   }

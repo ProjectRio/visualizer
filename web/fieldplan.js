@@ -15,6 +15,7 @@
 // order. The element with id="ground" is skipped: the park's own ground
 // triangles are drawn in that colour (json.Plan.ground) instead.
 
+import { castleField } from './castle.js';
 import { fieldSurface } from './surfaces.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -82,7 +83,7 @@ function onGround(geometry, paving) {
  */
 export function buildFieldPlan(
   plan,
-  { tint = new THREE.Color('#ffffff'), shadows = false, surfaces, park, signal } = {},
+  { tint = new THREE.Color('#ffffff'), shadows = false, surfaces, park, signal, glow } = {},
 ) {
   const group = new THREE.Group();
   group.name = 'field-plan';
@@ -131,6 +132,10 @@ export function buildFieldPlan(
     .then((text) => {
       if (signal?.aborted) return;
       const { paths } = new SVGLoader().parse(text);
+      if (park === 'castle' && paths.some(p => p.userData.node.id === 'deck')) {
+        castleField(group, paths, surfaces, shadows, glow);
+        return;
+      }
       paths.forEach((path, layer) => {
         if (path.userData.node?.id === 'ground') return;
         const style = path.userData.style;

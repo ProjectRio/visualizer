@@ -178,6 +178,19 @@ try {
         hr.camera.position.set(0, 80, -142).setLength(d).add(hr.controls.target);
         hr.camera.lookAt(hr.controls.target);
         const camera = explore(0);
+        if (name === 'Bowser Castle' && [430, DETAIL_LIMIT, 3600].includes(d)) {
+          // Check the three grate recesses and both open channels against
+          // the terrain at full size, at handoff and with map exaggeration.
+          const island = map.group.children.find(o => o.material?.uniforms?.atlas);
+          for (const [x, z] of [[0, 77], [-42, 57], [42, 57], [-45, 23], [45, 23]]) {
+            const origin = mini.localToWorld(new T.Vector3(x, 0, 42 - z));
+            const ray = new T.Raycaster(origin, new T.Vector3(0, -1, 0));
+            const lava = ray.intersectObject(mini).find(hit => hit.distance > 3.8);
+            const terrain = ray.intersectObject(island)[0];
+            if (!lava || !terrain || lava.distance >= terrain.distance)
+              throw Error('Missing or buried castle lava at ' + [x, z, d]);
+          }
+        }
         if (volcano) {
           if (d === 430 || d === DETAIL_LIMIT || d === 3600) {
             // Check the real island triangles, not just the nominal deck height.

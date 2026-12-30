@@ -27,9 +27,9 @@ export function batch(fence = false) {
   function box(x, y, z, w, h, d, color, yaw, tilt) {
     put(new T.BoxGeometry(w, h, d), color, x, y, z, yaw, tilt);
   }
-  function finish(name, shadows) {
+  function finish(name, shadows, material) {
     const geo = mergeGeometries(pieces);
-    const mesh = new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }));
+    const mesh = new T.Mesh(geo, material ?? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }));
     mesh.name = name;
     mesh.castShadow = mesh.receiveShadow = shadows;
     return mesh;
